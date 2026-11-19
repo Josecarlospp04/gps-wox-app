@@ -33,3 +33,6 @@ skills-lock.json
 # local.properties (RELEASE_STORE_FILE), ver app/build.gradle.kts y README.
 *.jks
 *.keystore
+
+# Salidas de las herramientas de medición/sonda (datos de la flota, no versionar)
+/tools/debug/out/

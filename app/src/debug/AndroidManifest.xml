@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOLO DEBUG: herramientas de medición/sonda. Este manifiesto no entra en el variant release. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Prueba de rendimiento de flechas (ver tools/debug/perf_arrows.py). Se lanza por adb. -->
+        <activity
+            android:name=".debug.perf.PerfArrowsActivity"
+            android:exported="true"
+            android:theme="@style/Theme.SOLTELEMATIC" />
+
+        <!-- Sonda de SOLO LECTURA de GET commands (ver tools/debug/commands_probe.py). -->
+        <activity
+            android:name=".debug.probe.CommandsProbeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.SOLTELEMATIC" />
+    </application>
+
+</manifest>
