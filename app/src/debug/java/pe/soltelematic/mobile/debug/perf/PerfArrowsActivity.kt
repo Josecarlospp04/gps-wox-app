@@ -27,6 +27,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -97,6 +99,7 @@ private fun buildRoute(count: Int): SyntheticRoute {
     var lng = -77.0428
     var heading = random.nextDouble(0.0, 360.0)
     val limit = 0.06
+    var speed = 40.0
     val now = Instant.now()
     val positions = ArrayList<HistoryPlaybackPoint>(count)
     val speeds = ArrayList<Double>(count)
@@ -107,7 +110,9 @@ private fun buildRoute(count: Int): SyntheticRoute {
         lat += stepMeters * cos(rad) / 111_320.0
         lng += stepMeters * sin(rad) / (111_320.0 * cos(Math.toRadians(lat)))
         if (kotlin.math.abs(lat - -12.0464) > limit || kotlin.math.abs(lng - -77.0428) > limit) heading += 180.0
-        val speed = random.nextDouble(0.0, 90.0)
+        // Velocidad como paseo suave (como en una ruta real): con valores aleatorios punto a punto la
+        // línea cambiaba de banda de color en cada punto y creaba miles de Polyline, falseando el baseline.
+        speed = (speed + random.nextDouble(-3.0, 3.0)).coerceIn(0.0, 90.0)
         speeds += speed
         positions += HistoryPlaybackPoint(
             legIndex = i / 500,
@@ -212,7 +217,7 @@ private fun PerfScreen(mode: String, zoom: String, count: Int) {
         showRoute = true
         when (mode) {
             "markers" -> recompute(map, cameraState)
-            "canvas" -> showCanvasArrows = true
+            "canvas", "canvasv" -> showCanvasArrows = true
         }
         androidx.compose.runtime.withFrameNanos { }
         androidx.compose.runtime.withFrameNanos { }
@@ -232,11 +237,17 @@ private fun PerfScreen(mode: String, zoom: String, count: Int) {
         }
         Log.i(TAG, "PERF_MOTION_START")
         Choreographer.getInstance().postFrameCallback(callback)
-        val gestures = listOf("px" to 8f, "py" to 8f, "zin" to 0.015f, "nx" to -8f, "ny" to -8f, "zout" to -0.015f, "px" to 8f, "nx" to -8f)
+        // A zoom bajo el movimiento es corto para que casi toda la ruta siga en pantalla (las 4.000
+        // flechas visibles); a zoom alto se desplaza más porque ya hay pocas visibles.
+        val pan = if (zoom == "high") 8f else 3f
+        val zoomStep = if (zoom == "high") 0.015f else 0.005f
+        val gestures = listOf("px" to pan, "py" to pan, "zin" to zoomStep, "nx" to -pan, "ny" to -pan, "zout" to -zoomStep, "px" to pan, "nx" to -pan)
         val recomputeCosts = ArrayList<Double>()
+        val moveCosts = ArrayList<Double>()
         for ((kind, amount) in gestures) {
             repeat(60) {
                 androidx.compose.runtime.withFrameNanos { }
+                val moveStart = System.nanoTime()
                 cameraState.move(
                     when (kind) {
                         "px", "nx" -> CameraUpdateFactory.scrollBy(amount, 0f)
@@ -244,6 +255,7 @@ private fun PerfScreen(mode: String, zoom: String, count: Int) {
                         else -> CameraUpdateFactory.zoomBy(amount)
                     }
                 )
+                moveCosts += (System.nanoTime() - moveStart) / 1e6
             }
             delay(300)
             if (mode == "markers") {
@@ -261,6 +273,7 @@ private fun PerfScreen(mode: String, zoom: String, count: Int) {
             TAG,
             "PERF_MOTION_END frames=${motion.size} p50=${"%.1f".format(percentile(motion, 0.5))} " +
                 "p90=${"%.1f".format(percentile(motion, 0.9))} p99=${"%.1f".format(percentile(motion, 0.99))} " +
+                "move_p90=${"%.1f".format(percentile(moveCosts.sorted(), 0.9))} move_max=${"%.1f".format(moveCosts.maxOrNull() ?: 0.0)} " +
                 "max=${"%.1f".format(motion.maxOrNull() ?: 0.0)} over32=${motion.count { it > 32.0 }} " +
                 "stalls_over100=${sorted.count { it > 100.0 }} " +
                 "recompute_ms_max=${"%.1f".format(recomputeCosts.maxOrNull() ?: 0.0)} " +
@@ -283,21 +296,81 @@ private fun PerfScreen(mode: String, zoom: String, count: Int) {
                 }
             }
         }
-        if (mode == "canvas" && showCanvasArrows) {
+        if ((mode == "canvas" || mode == "canvasv") && showCanvasArrows) {
             val arrow = remember {
                 Path().apply {
                     moveTo(0f, -12f); lineTo(10f, 12f); lineTo(0f, 6f); lineTo(-10f, 12f); close()
                 }
             }
-            // Leer cameraState.position dentro del draw invalida la capa en cada movimiento de cámara.
+            // Proyección Mercator calculada aquí (sin llamar a Projection.toScreenLocation, que es una
+            // llamada al SDK por punto: 4.000 por cuadro tardaban ~8 s). Válida con tilt 0, como en la
+            // app. Leer cameraState.position dentro del draw invalida la capa en cada movimiento.
+            val unit = remember(route) {
+                route.points.map { p ->
+                    val sinLat = sin(Math.toRadians(p.latitude))
+                    doubleArrayOf(
+                        (p.longitude + 180.0) / 360.0,
+                        0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)
+                    )
+                }
+            }
+            // canvasv: las 4.000 flechas como triángulos en UNA llamada drawVertices, con un FloatArray
+            // reutilizado (sin asignaciones por cuadro). Offsets de cada triángulo ya rotados por su rumbo
+            // (válido con bearing de cámara 0, como en la app; la prueba no rota el mapa).
+            val tri = remember(route) {
+                FloatArray(route.points.size * 6).also { a ->
+                    route.bearings.forEachIndexed { i, deg ->
+                        val r = Math.toRadians(deg.toDouble())
+                        val c = cos(r).toFloat(); val sn = sin(r).toFloat()
+                        val pts = floatArrayOf(0f, -12f, 10f, 12f, -10f, 12f)
+                        for (k in 0 until 3) {
+                            val x = pts[k * 2]; val y = pts[k * 2 + 1]
+                            a[i * 6 + k * 2] = x * c - y * sn
+                            a[i * 6 + k * 2 + 1] = x * sn + y * c
+                        }
+                    }
+                }
+            }
+            val verts = remember(route) { FloatArray(route.points.size * 6) }
+            val vertPaint = remember { Paint().apply { color = AndroidColor.parseColor("#E65100"); isAntiAlias = true } }
             Canvas(Modifier.fillMaxSize()) {
-                cameraState.position
-                val projection = cameraState.projection ?: return@Canvas
-                route.points.forEachIndexed { i, p ->
-                    val screen = projection.toScreenLocation(p)
-                    if (screen.x < -24 || screen.y < -24 || screen.x > size.width + 24 || screen.y > size.height + 24) return@forEachIndexed
-                    translate(screen.x.toFloat(), screen.y.toFloat()) {
-                        rotate(route.bearings[i], pivot = Offset.Zero) { drawPath(arrow, Color(0xFFE65100)) }
+                val cam = cameraState.position
+                if (mode == "canvasv") {
+                    val worldSize = 256.0 * Math.pow(2.0, cam.zoom.toDouble()) * this.density.toDouble()
+                    val sinC = sin(Math.toRadians(cam.target.latitude))
+                    val cx = (cam.target.longitude + 180.0) / 360.0 * worldSize
+                    val cy = (0.5 - Math.log((1 + sinC) / (1 - sinC)) / (4 * Math.PI)) * worldSize
+                    val w = size.width; val h = size.height
+                    var n = 0
+                    for (i in unit.indices) {
+                        val x = (w / 2 + (unit[i][0] * worldSize - cx)).toFloat()
+                        val y = (h / 2 + (unit[i][1] * worldSize - cy)).toFloat()
+                        if (x < -24 || y < -24 || x > w + 24 || y > h + 24) continue
+                        for (k in 0 until 3) {
+                            verts[n++] = x + tri[i * 6 + k * 2]
+                            verts[n++] = y + tri[i * 6 + k * 2 + 1]
+                        }
+                    }
+                    if (n > 0) {
+                        drawIntoCanvas { it.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, n, verts, 0, null, 0, null, 0, null, 0, 0, vertPaint) }
+                    }
+                    return@Canvas
+                }
+                val worldSize = 256.0 * Math.pow(2.0, cam.zoom.toDouble()) * this.density.toDouble()
+                val sinC = sin(Math.toRadians(cam.target.latitude))
+                val cx = (cam.target.longitude + 180.0) / 360.0 * worldSize
+                val cy = (0.5 - Math.log((1 + sinC) / (1 - sinC)) / (4 * Math.PI)) * worldSize
+                val b = Math.toRadians(cam.bearing.toDouble())
+                val cosB = cos(b)
+                val sinB = sin(b)
+                unit.forEachIndexed { i, u ->
+                    val dx = u[0] * worldSize - cx
+                    val dy = u[1] * worldSize - cy
+                    val x = (size.width / 2 + dx * cosB + dy * sinB).toFloat()
+                    val y = (size.height / 2 - dx * sinB + dy * cosB).toFloat()
+                    if (x < -24 || y < -24 || x > size.width + 24 || y > size.height + 24) return@forEachIndexed
+                    translate(x, y) {
+                        rotate(route.bearings[i] - cam.bearing, pivot = Offset.Zero) { drawPath(arrow, Color(0xFFE65100)) }
                     }
                 }
             }

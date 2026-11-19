@@ -48,7 +48,7 @@ def wait_for(marker, timeout):
         if marker in text:
             return text
         time.sleep(0.1)
-    sys.exit(f"Tiempo agotado esperando {marker}")
+    raise TimeoutError(f"Tiempo agotado esperando {marker}")
 
 
 def pss_mb():
@@ -174,33 +174,46 @@ def main():
         for mode in args.modes.split(","):
             for i in range(args.repeat):
                 print(f"-> {mode} / {zoom} / corrida {i + 1}/{args.repeat}", flush=True)
-                results.append(run_once(mode, zoom, args.count))
+                try:
+                    results.append(run_once(mode, zoom, args.count))
+                except TimeoutError as e:
+                    print(f"   FALLÓ: {e}", flush=True)
+                    results.append({"mode": mode, "zoom": zoom, "count": args.count, "failed": str(e)})
 
     out_dir = Path(__file__).parent / "out"
     out_dir.mkdir(exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     (out_dir / f"perf_arrows_{stamp}.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
 
-    print("\n| modo | zoom | colocación ms | p90 framestats ms | p90 gfxinfo ms | cuadros >32 ms | PSS después MB | +MB vs baseline | OOM | veredicto |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("\nNota: el mapa de Google se pinta fuera del pipeline de la interfaz, así que gfxinfo casi no ve sus cuadros")
+    print("(columna entre paréntesis = cuadros que vio); el p90 que decide es el de intervalo entre cuadros")
+    print("(Choreographer) y el de cada moveCamera, medidos dentro de la app. Colocación neta = colocación - baseline.")
+    print("\n| modo | zoom | colocación neta ms | p90 cuadro ms | p90 moveCamera ms | cuadros >32 ms | p90 gfxinfo ms (cuadros) | PSS después MB | +MB vs baseline | OOM | veredicto |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for zoom in args.zooms.split(","):
-        base_pss = median([r["pss_after_mb"] for r in results if r["mode"] == "baseline" and r["zoom"] == zoom])
+        base_place = median([r["placement_ms"] for r in results if r["mode"] == "baseline" and r["zoom"] == zoom and "failed" not in r]) or 0.0
+        base_pss = median([r["pss_after_mb"] for r in results if r["mode"] == "baseline" and r["zoom"] == zoom and "failed" not in r])
         for mode in args.modes.split(","):
-            rs = [r for r in results if r["mode"] == mode and r["zoom"] == zoom]
-            placement = median([r["placement_ms"] for r in rs])
-            p90 = median([r["framestats_p90_ms"] for r in rs])
+            rs = [r for r in results if r["mode"] == mode and r["zoom"] == zoom and "failed" not in r]
+            if not rs:
+                print(f"| {mode} | {zoom} | - | - | - | - | - | - | - | - | NO TERMINA (tiempo agotado) |")
+                continue
+            placement = median([r["placement_ms"] for r in rs]) - (0.0 if mode == "baseline" else base_place)
+            p90 = median([float(r["app_choreographer"].get("p90", "nan")) for r in rs])
+            move_p90 = median([float(r["app_choreographer"].get("move_p90", "nan")) for r in rs])
             p90_gfx = median([r["gfxinfo_summary"]["p90"] for r in rs])
-            over = median([r["framestats_over32"] for r in rs])
+            gfx_frames = median([r["gfxinfo_summary"]["frames"] for r in rs])
+            over = median([float(r["app_choreographer"].get("over32", "nan")) for r in rs])
             pss = median([r["pss_after_mb"] for r in rs])
             extra = None if base_pss is None or pss is None or mode == "baseline" else pss - base_pss
             oom = any(r["oom"] for r in rs)
             if mode == "baseline":
                 verdict = "referencia"
             else:
-                ok = (p90 is not None and p90 <= THRESH_P90_MS and placement is not None and placement < THRESH_PLACEMENT_MS
+                ok = (p90 is not None and p90 <= THRESH_P90_MS and move_p90 is not None and move_p90 <= THRESH_P90_MS and placement is not None and placement < THRESH_PLACEMENT_MS
                       and extra is not None and extra < THRESH_EXTRA_MB and not oom)
                 verdict = "CUMPLE" if ok else "NO CUMPLE"
-            print(f"| {mode} | {zoom} | {fmt(placement, 0)} | {fmt(p90)} | {fmt(p90_gfx, 0)} | {fmt(over, 0)} | {fmt(pss, 0)} | {fmt(extra, 0)} | {'sí' if oom else 'no'} | {verdict} |")
+            print(f"| {mode} | {zoom} | {fmt(placement, 0)} | {fmt(p90)} | {fmt(move_p90)} | {fmt(over, 0)} | {fmt(p90_gfx, 0)} ({fmt(gfx_frames, 0)}) | {fmt(pss, 0)} | {fmt(extra, 0)} | {'sí' if oom else 'no'} | {verdict} |")
     print(f"\nUmbrales: p90 <= {THRESH_P90_MS} ms, colocación < {THRESH_PLACEMENT_MS:.0f} ms, memoria extra < {THRESH_EXTRA_MB:.0f} MB, 0 OOM.")
     print(f"JSON crudo: {out_dir / f'perf_arrows_{stamp}.json'}")
 
