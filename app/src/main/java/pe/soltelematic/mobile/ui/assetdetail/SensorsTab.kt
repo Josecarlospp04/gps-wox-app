@@ -1,6 +1,8 @@
 package pe.soltelematic.mobile.ui.assetdetail
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import java.text.Normalizer
 import java.util.Locale
 import pe.soltelematic.mobile.R
@@ -57,6 +61,19 @@ import pe.soltelematic.mobile.ui.theme.SoltelematicSpacing
  */
 @Composable
 fun SensorsTab(sensors: List<AssetSensor>, volumeUnit: VolumeUnit, modifier: Modifier = Modifier) {
+    // Sin sensores (la pestaña solo se muestra así si se pidió expresamente, ver showSensorsTab): mensaje
+    // en vez de una lista vacía con un "0 sensores configurados" suelto.
+    if (sensors.isEmpty()) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = stringResource(R.string.asset_detail_sensors_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(SoltelematicSpacing.xl)
+            )
+        }
+        return
+    }
     Column(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -76,6 +93,73 @@ fun SensorsTab(sensors: List<AssetSensor>, volumeUnit: VolumeUnit, modifier: Mod
                 .fillMaxWidth()
                 .padding(SoltelematicSpacing.lg)
         )
+    }
+}
+
+/** Columnas de la cuadrícula de sensores de la hoja de la unidad. */
+const val SENSOR_GRID_COLUMNS = 2
+
+/** Filas de la cuadrícula, en el mismo orden que llegan los sensores; la última puede quedar incompleta. */
+internal fun <T> List<T>.toGridRows(columns: Int = SENSOR_GRID_COLUMNS): List<List<T>> = chunked(columns)
+
+/**
+ * Sensores de la hoja de la unidad en una cuadrícula de [SENSOR_GRID_COLUMNS] columnas, NO perezosa (son
+ * pocas tarjetas y va dentro del scroll de la hoja, donde un LazyGrid no cabe). Mismo orden, iconos por
+ * tipo y conversión de volumen que SensorsTab; solo cambia la presentación: tarjeta compacta con icono,
+ * nombre (una línea, con elipsis) y valor (completo, nunca recortado).
+ */
+@Composable
+fun SensorGrid(sensors: List<AssetSensor>, volumeUnit: VolumeUnit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SoltelematicSpacing.sm)) {
+        sensors.toGridRows().forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(SoltelematicSpacing.sm), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { sensor ->
+                    SensorGridCard(sensor = sensor, volumeUnit = volumeUnit, modifier = Modifier.weight(1f))
+                }
+                // Fila incompleta: el hueco mantiene el ancho de la tarjeta, no se estira a toda la fila.
+                repeat(SENSOR_GRID_COLUMNS - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SensorGridCard(sensor: AssetSensor, volumeUnit: VolumeUnit, modifier: Modifier = Modifier) {
+    Card(
+        shape = SoltelematicShapes.small,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = SoltelematicElevation.e1),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SoltelematicSpacing.sm),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SoltelematicSpacing.sm, vertical = SoltelematicSpacing.sm)
+        ) {
+            Icon(
+                sensor.toFallbackIcon(),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(SoltelematicIconSpec.small)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = sensor.name ?: sensor.type ?: "-",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                // Sin maxLines ni elipsis: el valor se ve completo aunque la tarjeta sea estrecha.
+                Text(
+                    text = sensor.value?.let { convertVolumeForDisplay(it, volumeUnit) } ?: "-",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
     }
 }
 

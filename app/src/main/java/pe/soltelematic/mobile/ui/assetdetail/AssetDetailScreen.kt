@@ -204,6 +204,13 @@ private fun AssetDetailErrorState(error: ApiError, onRetry: () -> Unit) {
     }
 }
 
+/**
+ * La pestaña Sensores aparece si la unidad tiene sensores o si se pidió expresamente (atajo Sensores
+ * del mapa, argumento `tab`): en ese caso se muestra aunque no haya ninguno, con su mensaje de "sin
+ * sensores", en vez de caer en Resumen como si el atajo no hubiera hecho nada.
+ */
+internal fun showSensorsTab(hasSensors: Boolean, sensorsRequested: Boolean): Boolean = hasSensors || sensorsRequested
+
 /** Resumen siempre; el resto solo si hay contenido -- nada de pestañas vacías. */
 private enum class AssetDetailTab(val labelRes: Int) {
     SUMMARY(R.string.asset_detail_tab_summary),
@@ -226,10 +233,11 @@ private fun AssetDetailContent(
     // AssetDetailViewModel.loadServices) y la pestaña misma resuelve su estado vacío/cargando (ver
     // ServicesTab) -- gatearla por un resultado que todavía no llegó causaría que la pestaña
     // aparezca recién después del fetch, un parpadeo peor que mostrarla siempre.
-    val visibleTabs = remember(detail.sensors, detail.driver) {
+    val sensorsRequested = initialTab == ASSET_DETAIL_TAB_SENSORS
+    val visibleTabs = remember(detail.sensors, detail.driver, sensorsRequested) {
         buildList {
             add(AssetDetailTab.SUMMARY)
-            if (detail.sensors.isNotEmpty()) add(AssetDetailTab.SENSORS)
+            if (showSensorsTab(hasSensors = detail.sensors.isNotEmpty(), sensorsRequested = sensorsRequested)) add(AssetDetailTab.SENSORS)
             add(AssetDetailTab.SERVICES)
             if (detail.driver != null) add(AssetDetailTab.DRIVER)
         }

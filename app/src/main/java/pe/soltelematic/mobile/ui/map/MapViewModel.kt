@@ -78,6 +78,11 @@ class MapViewModel(
 
     private var statsJob: Job? = null
     private var addressJob: Job? = null
+    private var sensorsJob: Job? = null
+
+    // Última lectura de sensores de la hoja (ver shouldRefreshSensors): para qué lastSeenAt y cuándo.
+    private var sensorsFetchedForLastSeen: Instant? = null
+    private var sensorsFetchedAtMs = 0L
     private var trackJob: Job? = null
     private var switchToTodayJob: Job? = null
 
@@ -148,6 +153,7 @@ class MapViewModel(
                 triggerAutoFitIfNeeded()
                 resolvePendingFocusIfNeeded(assets)
                 onAssetsUpdatedForTrack(assets)
+                refreshSensorsIfNeeded(assets)
             }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
@@ -179,6 +185,11 @@ class MapViewModel(
             userPreferences.showGeofences.collect { enabled ->
                 _uiState.update { it.copy(showGeofences = enabled) }
                 if (enabled) loadGeofencesIfNeeded()
+            }
+        }
+        viewModelScope.launch {
+            userPreferences.volumeUnit.collect { unit ->
+                _uiState.update { it.copy(volumeUnit = unit) }
             }
         }
         viewModelScope.launch {
@@ -275,7 +286,8 @@ class MapViewModel(
         if (_uiState.value.selectedAssetId == id) {
             // Segundo toque sobre la unidad cuya hoja ya está abierta: no recarga la hoja, solo
             // vuelve a seguirla y a encuadrarla.
-            _uiState.update { it.copy(isFollowing = true, focusRequestId = it.focusRequestId + 1) }
+            // Si la hoja estaba minimizada, tocar de nuevo la unidad la restaura.
+            _uiState.update { it.copy(isFollowing = true, focusRequestId = it.focusRequestId + 1, isSheetMinimized = false) }
             return
         }
         _uiState.update {
@@ -289,11 +301,61 @@ class MapViewModel(
                 isSelectedAssetStatsLoading = true,
                 selectedAssetStats = emptyList(),
                 isSelectedAssetAddressLoading = true,
-                selectedAssetAddress = null
+                selectedAssetAddress = null,
+                isSheetMinimized = false,
+                sensorsStatus = SheetSensorsStatus.LOADING,
+                selectedAssetSensors = emptyList()
             )
         }
         loadSelectedAssetStats(id)
         loadSelectedAssetAddress(id)
+        loadSelectedAssetSensors(id, silent = false)
+    }
+
+    /** Minimizar / restaurar la hoja (botón, arrastre o toque en la barra). No toca selección, cola ni cámara. */
+    fun onSheetMinimizedChange(minimized: Boolean) = _uiState.update { it.withSheetMinimized(minimized) }
+
+    /** "Reintentar" tras un error al leer los sensores de la hoja. */
+    fun onSheetSensorsRetry() {
+        val id = _uiState.value.selectedAssetId ?: return
+        _uiState.update { it.copy(sensorsStatus = SheetSensorsStatus.LOADING) }
+        loadSelectedAssetSensors(id, silent = false)
+    }
+
+    /**
+     * Sensores de la hoja (device/{id}, el único endpoint que los trae). [silent] = relectura del
+     * sondeo: no vuelve a mostrar "cargando" y un fallo conserva la lista anterior sin avisar.
+     */
+    private fun loadSelectedAssetSensors(id: Int, silent: Boolean) {
+        sensorsJob?.cancel()
+        sensorsFetchedAtMs = SystemClock.elapsedRealtime()
+        sensorsFetchedForLastSeen = _uiState.value.assets.firstOrNull { it.id == id }?.lastSeenAt
+        sensorsJob = viewModelScope.launch {
+            when (val result = assetDetailRepository.getDetail(id)) {
+                is ApiResult.Success -> _uiState.update { state ->
+                    // Puede llegar tarde, con otra unidad ya seleccionada o la hoja cerrada.
+                    if (state.selectedAssetId == id) {
+                        state.copy(sensorsStatus = SheetSensorsStatus.READY, selectedAssetSensors = result.data.sensors)
+                    } else {
+                        state
+                    }
+                }
+                is ApiResult.Error -> if (!silent) _uiState.update { state ->
+                    if (state.selectedAssetId == id) state.copy(sensorsStatus = SheetSensorsStatus.ERROR) else state
+                }
+            }
+        }
+    }
+
+    /** En cada sondeo: si la unidad de la hoja reportó algo nuevo, relee sus sensores (máx. 1 vez/30 s). */
+    private fun refreshSensorsIfNeeded(assets: List<Asset>) {
+        val state = _uiState.value
+        val id = state.selectedAssetId ?: return
+        if (state.sensorsStatus != SheetSensorsStatus.READY) return
+        val lastSeen = assets.firstOrNull { it.id == id }?.lastSeenAt
+        if (shouldRefreshSensors(sensorsFetchedForLastSeen, lastSeen, sensorsFetchedAtMs, SystemClock.elapsedRealtime())) {
+            loadSelectedAssetSensors(id, silent = true)
+        }
     }
 
     /**
@@ -356,6 +418,7 @@ class MapViewModel(
     private fun focusWithoutSheet(id: Int) {
         statsJob?.cancel()
         addressJob?.cancel()
+        sensorsJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedAssetId = null,
@@ -365,7 +428,10 @@ class MapViewModel(
                 isSelectedAssetStatsLoading = false,
                 selectedAssetStats = emptyList(),
                 isSelectedAssetAddressLoading = false,
-                selectedAssetAddress = null
+                selectedAssetAddress = null,
+                isSheetMinimized = false,
+                sensorsStatus = SheetSensorsStatus.LOADING,
+                selectedAssetSensors = emptyList()
             )
         }
     }
@@ -387,6 +453,7 @@ class MapViewModel(
         val id = _uiState.value.selectedAssetId ?: return
         statsJob?.cancel()
         addressJob?.cancel()
+        sensorsJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedAssetId = null,
@@ -394,7 +461,10 @@ class MapViewModel(
                 isSelectedAssetStatsLoading = false,
                 selectedAssetStats = emptyList(),
                 isSelectedAssetAddressLoading = false,
-                selectedAssetAddress = null
+                selectedAssetAddress = null,
+                isSheetMinimized = false,
+                sensorsStatus = SheetSensorsStatus.LOADING,
+                selectedAssetSensors = emptyList()
             )
         }
     }
@@ -428,6 +498,7 @@ class MapViewModel(
     fun onBottomSheetDismissed() {
         statsJob?.cancel()
         addressJob?.cancel()
+        sensorsJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedAssetId = null,
@@ -438,7 +509,10 @@ class MapViewModel(
                 isSelectedAssetStatsLoading = false,
                 selectedAssetStats = emptyList(),
                 isSelectedAssetAddressLoading = false,
-                selectedAssetAddress = null
+                selectedAssetAddress = null,
+                isSheetMinimized = false,
+                sensorsStatus = SheetSensorsStatus.LOADING,
+                selectedAssetSensors = emptyList()
             )
         }
     }
@@ -454,6 +528,7 @@ class MapViewModel(
         if (_uiState.value.assets.none { it.id == id }) return
         statsJob?.cancel()
         addressJob?.cancel()
+        sensorsJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedAssetId = null,
@@ -463,6 +538,9 @@ class MapViewModel(
                 selectedAssetStats = emptyList(),
                 isSelectedAssetAddressLoading = false,
                 selectedAssetAddress = null,
+                isSheetMinimized = false,
+                sensorsStatus = SheetSensorsStatus.LOADING,
+                selectedAssetSensors = emptyList(),
                 searchQuery = "",
                 todayTrack = TodayTrackState(assetId = id)
             )

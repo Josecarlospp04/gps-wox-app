@@ -1,6 +1,8 @@
 package pe.soltelematic.mobile.ui.map
 
+import pe.soltelematic.mobile.domain.model.AssetSensor
 import pe.soltelematic.mobile.domain.model.SpeedRanges
+import pe.soltelematic.mobile.domain.model.VolumeUnit
 import pe.soltelematic.mobile.domain.model.Asset
 import pe.soltelematic.mobile.domain.model.AssetFilter
 import pe.soltelematic.mobile.domain.model.GeoPoint
@@ -47,6 +49,14 @@ data class MapUiState(
     val selectedAssetStats: List<UnitStat> = emptyList(),
     val isSelectedAssetAddressLoading: Boolean = false,
     val selectedAssetAddress: String? = null,
+    // Hoja minimizada a una barra: SOLO cambia lo que se ve de la hoja -- la selección, la cola y el
+    // seguimiento siguen igual. Vuelve a false al cambiar de unidad o cerrar la hoja.
+    val isSheetMinimized: Boolean = false,
+    // Sensores de la unidad seleccionada (device/{id}): como las estadísticas, llegan después de abrir
+    // la hoja y no la bloquean. Reflejo de UserPreferencesDataStore.volumeUnit para los de volumen.
+    val sensorsStatus: SheetSensorsStatus = SheetSensorsStatus.LOADING,
+    val selectedAssetSensors: List<AssetSensor> = emptyList(),
+    val volumeUnit: VolumeUnit = VolumeUnit.LITERS,
     // null = mapa normal, fuera de modo dibujo. Ver GeofenceCreationState.
     val geofenceCreation: GeofenceCreationState? = null,
     // null = hoja de borrado cerrada. Ver GeofenceDeletionState.

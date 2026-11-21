@@ -35,6 +35,13 @@
     <string name="map_search_units_dropdown">Ver todas las unidades</string>
 
     <!-- Barra de atajos del mapa y selector de unidad (Etapa 1 de atajos del cliente) -->
+    <string name="asset_detail_sensors_empty">Esta unidad no tiene sensores configurados</string>
+    <string name="asset_sheet_sensors_title">Sensores</string>
+    <string name="asset_sheet_sensors_loading">Cargando sensores…</string>
+    <string name="asset_sheet_sensors_error">No se pudieron cargar los sensores</string>
+    <string name="asset_sheet_sensors_retry">Reintentar</string>
+    <string name="asset_sheet_minimize">Minimizar</string>
+    <string name="asset_sheet_restore">Mostrar la ficha de la unidad</string>
     <string name="map_shortcut_refresh">Actualizar</string>
     <string name="map_shortcut_sensors">Sensores</string>
     <string name="map_shortcut_history">Historial</string>

@@ -209,6 +209,12 @@ fun MapScreen(
         viewModel.onTodayTrackBack()
     }
 
+    // Hoja de la unidad (no modal): Atrás la cierra, minimizada o no, conservando la unidad enfocada
+    // (cola + seguimiento), igual que cuando era un ModalBottomSheet (ver onBottomSheetClosed).
+    BackHandler(enabled = uiState.selectedAssetId != null && !isTracking && uiState.geofenceCreation == null) {
+        viewModel.onBottomSheetClosed()
+    }
+
     // Barra de atajos y selector de unidad (ver MapShortcuts.kt). Sensores e Historial actúan sobre la
     // unidad del modo Última ruta o, si no, la resaltada en el mapa; sin ninguna abren el selector.
     var unitPicker by remember { mutableStateOf<UnitPickerPurpose?>(null) }
@@ -469,7 +475,13 @@ fun MapScreen(
                     suggestionsVisible = false
                     // En el modo no hay hoja ni enfoque que cerrar: tocar el mapa vacío no sale, solo
                     // cierra la tarjeta de información si hay una abierta.
-                    if (isTracking) viewModel.onInfoCardDismissed() else viewModel.onBottomSheetDismissed()
+                    when {
+                        isTracking -> viewModel.onInfoCardDismissed()
+                        // Con la hoja (o su barra minimizada) abierta: la cierra y deja la unidad enfocada,
+                        // como hacía el scrim de la hoja modal; un segundo toque quita el enfoque.
+                        viewModel.uiState.value.selectedAssetId != null -> viewModel.onBottomSheetClosed()
+                        else -> viewModel.onBottomSheetDismissed()
+                    }
                 }
             },
             contentPadding = mapContentPadding,
@@ -621,8 +633,11 @@ fun MapScreen(
 
         // En el modo, los FAB suben con el panel plegado y se ocultan con el panel desplegado (una
         // lista alta no deja sitio para 4 botones entre ella y la barra superior).
-        val panelLift = if (isTracking) with(density) { sheetOverlapPx.toDp() } else 0.dp
-        val fabsVisible = !isDrawingGeofence && todayTrack?.panelExpanded != true
+        val unitSheetOpen = uiState.selectedAsset != null && !isDrawingGeofence && !isTracking
+        val panelLift = if (isTracking || unitSheetOpen) with(density) { sheetOverlapPx.toDp() } else 0.dp
+        // Con la hoja de la unidad desplegada tampoco hay sitio para los 4 botones; minimizada, suben con ella.
+        val fabsVisible = !isDrawingGeofence && todayTrack?.panelExpanded != true &&
+            !(unitSheetOpen && !uiState.isSheetMinimized)
         if (fabsVisible) {
             Column(
                 modifier = Modifier
@@ -669,28 +684,36 @@ fun MapScreen(
             }
         }
 
+        // Hoja de la unidad: panel NO modal (sin scrim) alineado abajo; su borde superior asentado entra en
+        // sheetTopPx -> padding del mapa. Minimizarla solo cambia lo que se ve de ella.
+        if (unitSheetOpen) {
+            uiState.selectedAsset?.let { asset ->
+                AssetBottomSheet(
+                    asset = asset,
+                    stats = uiState.selectedAssetStats,
+                    isStatsLoading = uiState.isSelectedAssetStatsLoading,
+                    address = uiState.selectedAssetAddress,
+                    isAddressLoading = uiState.isSelectedAssetAddressLoading,
+                    sensors = uiState.selectedAssetSensors,
+                    sensorsStatus = uiState.sensorsStatus,
+                    volumeUnit = uiState.volumeUnit,
+                    isMinimized = uiState.isSheetMinimized,
+                    onMinimizedChange = viewModel::onSheetMinimizedChange,
+                    onSensorsRetry = viewModel::onSheetSensorsRetry,
+                    onOpenDetail = { onOpenAssetDetail(asset.id) },
+                    onOpenHistory = { onOpenHistory(asset.id, null) },
+                    onSheetTopChanged = { sheetTopPx = it },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = panelLift)
         )
-    }
-
-    if (!isDrawingGeofence) {
-        uiState.selectedAsset?.let { asset ->
-            AssetBottomSheet(
-                asset = asset,
-                stats = uiState.selectedAssetStats,
-                isStatsLoading = uiState.isSelectedAssetStatsLoading,
-                address = uiState.selectedAssetAddress,
-                isAddressLoading = uiState.isSelectedAssetAddressLoading,
-                onDismiss = viewModel::onBottomSheetClosed,
-                onOpenDetail = { onOpenAssetDetail(asset.id) },
-                onOpenHistory = { onOpenHistory(asset.id, null) },
-                onSheetTopChanged = { sheetTopPx = it }
-            )
-        }
     }
 
     unitPicker?.let { purpose ->
