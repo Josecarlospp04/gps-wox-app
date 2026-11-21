@@ -64,6 +64,8 @@
     <string name="route_info_stop_end">Fin</string>
     <string name="route_info_duration">Duración</string>
     <string name="route_info_place">Lugar</string>
+    <string name="route_info_transmission">Transmisión</string>
+    <string name="route_info_coordinates">Coordenadas</string>
     <string name="route_info_address_loading">Obteniendo dirección…</string>
     <string name="today_track_title">Última ruta</string>
     <string name="today_track_title_with_day">%1$s · %2$s</string>

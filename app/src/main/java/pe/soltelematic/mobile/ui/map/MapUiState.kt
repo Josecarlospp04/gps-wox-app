@@ -63,6 +63,9 @@ data class MapUiState(
     val geofenceDeletion: GeofenceDeletionState? = null,
     // null = vista normal con toda la flota. Ver TodayTrackState.
     val todayTrack: TodayTrackState? = null,
+    // Ruta de hoy de la unidad resaltada (ver DayTrail.kt); null = ninguna. Reemplaza a la cola corta de
+    // devices/map solo cuando está READY; con EMPTY o ERROR se queda la cola de siempre.
+    val dayTrail: DayTrail? = null,
     // Sube al salir del modo "Recorrido de hoy": MapScreen encuadra toda la flota una vez por valor,
     // ya con el padding de la vista normal aplicado (ver MapScreen).
     val fleetFitRequestId: Int = 0

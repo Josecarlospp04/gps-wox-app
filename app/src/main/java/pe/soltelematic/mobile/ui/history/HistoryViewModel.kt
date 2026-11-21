@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerKey
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerTarget
 import pe.soltelematic.mobile.ui.map.engine.target
@@ -132,16 +133,29 @@ class HistoryViewModel(
     fun onMarkerTapped(key: RouteMarkerKey) {
         val route = _uiState.value.route ?: return
         val data = route.infoCardFor(key) ?: return
+        val leg = (key.target() as? RouteMarkerTarget.Leg)?.legIndex
+        showInfoCard(InfoCardKey.Marker(key), data, selectLegIndex = leg)
+    }
+
+    /**
+     * Toque en una flecha de transmisión: abre su tarjeta (fecha, hora, dirección y coordenadas) sin tocar
+     * el tramo seleccionado ni la reproducción.
+     */
+    fun onArrowTapped(index: Int) {
+        val arrow = _uiState.value.mapData?.arrows?.arrows?.getOrNull(index) ?: return
+        showInfoCard(InfoCardKey.Arrow(index), arrow.toInfoCardData(), selectLegIndex = null)
+    }
+
+    private fun showInfoCard(key: InfoCardKey, data: InfoCardData, selectLegIndex: Int?) {
         val point = data.point
         val address = when {
             point == null -> AddressResolution.Resolved(null)
             addressCache.containsKey(point) -> AddressResolution.Resolved(addressCache.getValue(point))
             else -> AddressResolution.Loading
         }
-        val leg = (key.target() as? RouteMarkerTarget.Leg)?.legIndex
         _uiState.update {
             it.copy(
-                selectedLegIndex = leg ?: it.selectedLegIndex,
+                selectedLegIndex = selectLegIndex ?: it.selectedLegIndex,
                 infoCard = InfoCardState(key, data, address)
             )
         }
@@ -320,15 +334,20 @@ class HistoryViewModel(
                     // toBearings() recorre todos los puntos una vez acá, al terminar la carga --
                     // nunca dentro del loop de startPlayback (ver el comentario de esa función,
                     // corre hasta 40 veces por segundo).
-                    val points = result.data.toPlaybackPoints()
+                    // Fuera del hilo principal: con miles de puntos, mapa (línea + flechas) y rumbos recorren todo.
+                    val route = result.data
+                    val (mapData, points, bearings) = withContext(Dispatchers.Default) {
+                        val playback = route.toPlaybackPoints()
+                        Triple(route.toRouteMapData(), playback, playback.toBearings())
+                    }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            route = result.data,
-                            mapData = result.data.toRouteMapData(),
+                            route = route,
+                            mapData = mapData,
                             infoCard = null,
                             playbackPoints = points,
-                            playbackBearings = points.toBearings()
+                            playbackBearings = bearings
                         )
                     }
                 }

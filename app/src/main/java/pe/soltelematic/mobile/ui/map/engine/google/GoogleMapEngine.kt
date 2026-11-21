@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -141,6 +148,7 @@ class GoogleMapEngine(private val iconCache: MarkerIconCache) : MapEngine {
         tail: MapTailData?,
         route: RouteOverlay?,
         onRouteMarkerClick: (RouteMarkerKey) -> Unit,
+        onArrowClick: (Int) -> Unit,
         onCameraGesture: () -> Unit
     ) {
         // Casteo seguro: el único MapCameraController que existe hoy es el que devuelve
@@ -171,6 +179,12 @@ class GoogleMapEngine(private val iconCache: MarkerIconCache) : MapEngine {
         // El listener de toques se instala una sola vez (ver MapEffect de abajo): leer el callback
         // actual por State, no capturar el de la primera composición.
         val currentOnRouteMarkerClick by rememberUpdatedState(onRouteMarkerClick)
+        // Flechas de transmisión: capa Canvas sobre el mapa (ver RouteArrowsOverlay). El toque en el mapa
+        // (que el SDK solo entrega si NO cayó en un marcador) busca primero la flecha más cercana.
+        val arrowLayer = route?.arrows?.takeIf { it.size > 0 }
+        val currentArrowLayer by rememberUpdatedState(arrowLayer)
+        val currentOnArrowClick by rememberUpdatedState(onArrowClick)
+        var mapViewSize by remember { mutableStateOf(IntSize.Zero) }
         val hasRoute = route != null
         val routeMarkerIcons = remember(hasRoute, routeDensity, routeStatusMovingArgb, routeOnSurfaceArgb, pillSurfaceArgb, routeOutlineArgb, draftPreviewColor, routeStatusAlertArgb) {
             if (!hasRoute) {
@@ -251,8 +265,9 @@ class GoogleMapEngine(private val iconCache: MarkerIconCache) : MapEngine {
             }
         }
 
+        Box(modifier = modifier.onSizeChanged { mapViewSize = it }.clipToBounds()) {
         GoogleMap(
-            modifier = modifier.pointerInput(touchTracker) {
+            modifier = Modifier.fillMaxSize().pointerInput(touchTracker) {
                 // Pasada Initial y sin consumir: solo observa, el mapa recibe los toques intactos.
                 awaitPointerEventScope {
                     while (true) {
@@ -267,16 +282,31 @@ class GoogleMapEngine(private val iconCache: MarkerIconCache) : MapEngine {
             properties = MapProperties(isMyLocationEnabled = myLocationEnabled, mapType = mapType.toGoogleMapType()),
             // mapToolbarEnabled = false: sin los botones "cómo llegar" / "abrir en Google Maps" que
             // el SDK muestra al tocar un marcador.
+            // tiltGesturesEnabled = false: la proyección de las flechas es exacta con inclinación 0. Rotar
+            // sigue permitido (la proyección lo admite).
             uiSettings = MapUiSettings(
                 myLocationButtonEnabled = false,
                 zoomControlsEnabled = false,
-                mapToolbarEnabled = false
+                mapToolbarEnabled = false,
+                tiltGesturesEnabled = false
             ),
             // No es solo estético: el SDK usa este padding también para calcular el bounding box
             // visible en newLatLngBounds (ver GoogleMapCameraController.fitAll), así que un
             // encuadre automático ya no deja marcadores debajo de la barra de búsqueda/chips/FABs.
             contentPadding = effectiveContentPadding,
-            onMapClick = { latLng -> onMapClick(latLng.toGeoPoint()) }
+            onMapClick = { latLng ->
+                val hit = currentArrowLayer?.let { layer ->
+                    arrowIndexAtTap(
+                        layer = layer,
+                        camera = googleController.cameraPositionState.position,
+                        viewSize = mapViewSize,
+                        paddingPx = googleController.paddingPx,
+                        density = density.density,
+                        tap = latLng
+                    )
+                }
+                if (hit != null) currentOnArrowClick(hit) else onMapClick(latLng.toGeoPoint())
+            }
         ) {
             // Los marcadores de unidad se dibujan siempre por encima de los overlays de suelo
             // (polígonos, círculos) sin importar el zIndex -- son capas distintas en el SDK de
@@ -442,6 +472,16 @@ class GoogleMapEngine(private val iconCache: MarkerIconCache) : MapEngine {
                     )
                 }
             }
+        }
+        arrowLayer?.let { layer ->
+            RouteArrowsOverlay(
+                layer = layer,
+                cameraPositionState = googleController.cameraPositionState,
+                paddingPx = { googleController.paddingPx },
+                modifier = Modifier.fillMaxSize(),
+                avoidPoint = route?.arrowsAvoidPoint
+            )
+        }
         }
     }
 }

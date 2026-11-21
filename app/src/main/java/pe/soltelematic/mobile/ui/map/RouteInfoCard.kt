@@ -85,6 +85,13 @@ fun RouteInfoCard(
                     InfoRow(stringResource(R.string.route_info_time), formatCardTime(data.start))
                 }
                 InfoRow(stringResource(R.string.route_info_place), placeText(card))
+                // Una transmisión muestra SIEMPRE sus coordenadas (6 decimales), además de la dirección.
+                if (data.kind == InfoCardKind.TRANSMISSION) {
+                    InfoRow(
+                        stringResource(R.string.route_info_coordinates),
+                        data.point?.let(::formatCoordinates) ?: "-"
+                    )
+                }
             }
         }
     }
@@ -113,8 +120,9 @@ private fun InfoRow(label: String, value: String) {
 @Composable
 private fun placeText(card: InfoCardState): String = when (val address = card.address) {
     AddressResolution.Loading -> stringResource(R.string.route_info_address_loading)
+    // En una transmisión las coordenadas ya van en su propia fila: no se repiten como "dirección".
     is AddressResolution.Resolved -> address.address?.takeIf { it.isNotBlank() }
-        ?: card.data.point?.let(::formatCoordinates)
+        ?: card.data.point?.takeIf { card.data.kind != InfoCardKind.TRANSMISSION }?.let(::formatCoordinates)
         ?: "-"
 }
 
@@ -124,4 +132,5 @@ private fun InfoCardKind.titleRes(): Int = when (this) {
     InfoCardKind.STOP -> R.string.route_info_stop
     InfoCardKind.ROUTE_START -> R.string.route_info_route_start
     InfoCardKind.ROUTE_END -> R.string.route_info_route_end
+    InfoCardKind.TRANSMISSION -> R.string.route_info_transmission
 }

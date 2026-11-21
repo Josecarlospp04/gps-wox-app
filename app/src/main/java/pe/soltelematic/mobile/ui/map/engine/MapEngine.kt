@@ -53,7 +53,11 @@ data class RouteOverlay(
     // Cada punto con su velocidad (el ancla del final del recorrido va con velocidad null).
     val provisionalPath: List<RoutePoint> = emptyList(),
     // Límites de las bandas de color por velocidad vigentes (preferencia de Cuenta).
-    val speedRanges: SpeedRanges = SpeedRanges.DEFAULT
+    val speedRanges: SpeedRanges = SpeedRanges.DEFAULT,
+    // Flechas de transmisión (una por posición de los tramos en movimiento); null = sin flechas.
+    val arrows: ArrowLayerData? = null,
+    // Posición de la unidad seleccionada: alrededor de su marcador no se dibujan flechas (no lo tapan).
+    val arrowsAvoidPoint: GeoPoint? = null
 )
 
 /**
@@ -151,6 +155,10 @@ interface MapEngine {
         // tarjeta de información. No afecta a los marcadores de unidad (onMarkerClick). Sin valor por
         // defecto, mismo motivo que draft.
         onRouteMarkerClick: (RouteMarkerKey) -> Unit,
+        // Toque en una flecha de transmisión (índice en route.arrows): solo llega si el toque NO cayó en un
+        // marcador (parada, evento, A/B o unidad, que tienen prioridad) y hay una flecha a menos de ~24 dp.
+        // Sin valor por defecto, mismo motivo que draft.
+        onArrowClick: (Int) -> Unit,
         // El usuario empezó a mover la cámara con un gesto (arrastrar, pellizcar, rotar, inclinar).
         // Las animaciones propias de la app (frame/centerOn/followTo/fitAll) NO lo disparan. Una
         // vez por gesto, no por frame. Sin valor por defecto, mismo motivo que draft.

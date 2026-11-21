@@ -121,7 +121,10 @@ fun EventMapScreen(
                 onCameraGesture = {},
                 mapType = uiState.mapType,
                 // Sin polilíneas: los límites de color no se usan en esta pantalla.
-                speedRanges = SpeedRanges.DEFAULT
+                speedRanges = SpeedRanges.DEFAULT,
+                // Un solo punto de evento: sin recorrido no hay flechas.
+                arrows = null,
+                onArrowClick = {}
             )
 
             if (event != null) {

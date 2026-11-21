@@ -404,14 +404,18 @@ fun MapScreen(
     // Solo cambia cuando entra un punto en vivo (provisional) o se refresca el recorrido: la lista de
     // polilíneas conserva su identidad, así el motor no recalcula la simplificación cada 7 s.
     val trackProvisional = todayTrack?.provisional
-    val routeOverlay = remember(todayTrack?.mapData, trackSelectedLeg, trackProvisional, todayTrack?.route, uiState.speedRanges) {
+    // Posición de la unidad cuyo marcador no deben tapar las flechas: la de la Última ruta o la resaltada.
+    val trackedPosition = uiState.trackedAsset?.position
+    val routeOverlay = remember(todayTrack?.mapData, trackSelectedLeg, trackProvisional, todayTrack?.route, uiState.speedRanges, trackedPosition) {
         todayTrack?.mapData?.let {
             RouteOverlay(
                 polylines = it.polylines,
                 markers = it.markers,
                 selectedLegIndex = trackSelectedLeg,
                 provisionalPath = todayTrack.provisionalRoutePath(),
-                speedRanges = uiState.speedRanges
+                speedRanges = uiState.speedRanges,
+                arrows = todayTrack.overlayArrows(),
+                arrowsAvoidPoint = trackedPosition
             )
         }
     }
@@ -430,13 +434,37 @@ fun MapScreen(
     val geofenceCreation = uiState.geofenceCreation
     val isDrawingGeofence = geofenceCreation != null
 
+    // Cola del día (ver DayTrail.kt): solo se dibuja lista (READY), de la unidad resaltada, con la cola
+    // activada y fuera de la Última ruta y del modo dibujo. Con EMPTY (hoy no se movió) o ERROR se queda la
+    // cola corta de siempre. Línea con colores por velocidad + flechas, sin marcadores de parada.
+    val dayTrail = uiState.dayTrail
+    val dayTrailVisible = dayTrail != null && dayTrail.status == DayTrailStatus.READY && uiState.showTail &&
+        uiState.highlightedAssetId == dayTrail.assetId && todayTrack == null && !isDrawingGeofence
+    val dayOverlay = remember(dayTrailVisible, dayTrail?.mapData, dayTrail?.route, dayTrail?.provisional, uiState.speedRanges, highlightedPosition) {
+        if (!dayTrailVisible || dayTrail == null) {
+            null
+        } else {
+            dayTrail.mapData?.let {
+                RouteOverlay(
+                    polylines = it.polylines,
+                    markers = emptyList(),
+                    provisionalPath = dayTrail.provisionalRoutePath(),
+                    speedRanges = uiState.speedRanges,
+                    arrows = dayTrail.overlayArrows(),
+                    arrowsAvoidPoint = highlightedPosition
+                )
+            }
+        }
+    }
+
     // Cola SOLO de la unidad resaltada (hoja abierta o foco de "Ver en mapa"). Se recalcula con
     // cada sondeo porque sale de uiState.assets.
     val brandColorArgb = MaterialTheme.colorScheme.primary.toArgb()
     val highlightedAsset = uiState.highlightedAsset
     val showTail = uiState.showTail
-    val tailData = remember(highlightedAsset, brandColorArgb, isDrawingGeofence, showTail) {
-        if (!showTail || isDrawingGeofence || highlightedAsset == null || highlightedAsset.tail.isEmpty()) return@remember null
+    val tailData = remember(highlightedAsset, brandColorArgb, isDrawingGeofence, showTail, dayTrailVisible) {
+        // Con la cola del día dibujada la cola corta de devices/map no se dibuja (la ruta ya la incluye).
+        if (!showTail || isDrawingGeofence || dayTrailVisible || highlightedAsset == null || highlightedAsset.tail.isEmpty()) return@remember null
         val points = highlightedAsset.framePoints()
         val color = highlightedAsset.tailColorHex
             ?.takeIf { it.isNotBlank() }
@@ -477,6 +505,8 @@ fun MapScreen(
                     // cierra la tarjeta de información si hay una abierta.
                     when {
                         isTracking -> viewModel.onInfoCardDismissed()
+                        // Tarjeta de una flecha de la cola del día abierta: el toque en el mapa vacío solo la cierra.
+                        viewModel.uiState.value.dayTrail?.infoCard != null -> viewModel.onInfoCardDismissed()
                         // Con la hoja (o su barra minimizada) abierta: la cierra y deja la unidad enfocada,
                         // como hacía el scrim de la hoja modal; un segundo toque quita el enfoque.
                         viewModel.uiState.value.selectedAssetId != null -> viewModel.onBottomSheetClosed()
@@ -494,8 +524,9 @@ fun MapScreen(
                 }
             },
             tail = tailData,
-            route = routeOverlay,
+            route = routeOverlay ?: dayOverlay,
             onRouteMarkerClick = viewModel::onRouteMarkerTapped,
+            onArrowClick = viewModel::onArrowTapped,
             onCameraGesture = viewModel::onCameraGesture
         )
 
@@ -597,6 +628,17 @@ fun MapScreen(
             }
         }
 
+        // En el modo, los FAB suben con el panel plegado y se ocultan con el panel desplegado (una
+        // lista alta no deja sitio para 4 botones entre ella y la barra superior).
+        val unitSheetOpen = uiState.selectedAsset != null && !isDrawingGeofence && !isTracking
+        val panelLift = if (isTracking || unitSheetOpen) with(density) { sheetOverlapPx.toDp() } else 0.dp
+        // Con la hoja de la unidad desplegada tampoco hay sitio para los 4 botones; minimizada, suben con ella.
+        val fabsVisible = !isDrawingGeofence && todayTrack?.panelExpanded != true &&
+            !(unitSheetOpen && !uiState.isSheetMinimized)
+        // Las tarjetas de información se estrechan para no quedar bajo la columna de botones flotantes (tapaba
+        // su texto y su botón de cerrar).
+        val cardEndInset = if (fabsVisible) with(density) { fabColumnWidthPx.toDp() } else SoltelematicSpacing.lg
+
         // Panel del modo: su borde superior (ya asentado) entra en sheetTopPx -> padding del mapa.
         // La tarjeta de información va en la misma columna, justo encima del panel: sigue su altura (plegado
         // o desplegado) sin medir nada, y no cuenta para el padding del mapa (el panel reporta su propio
@@ -610,7 +652,7 @@ fun MapScreen(
                         onClose = viewModel::onInfoCardDismissed,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = SoltelematicSpacing.lg)
+                            .padding(start = SoltelematicSpacing.lg, end = cardEndInset)
                             .padding(bottom = SoltelematicSpacing.sm)
                             // Alto real (con su margen inferior): reserva el espacio en el mapa.
                             .onSizeChanged { infoCardHeightPx = it.height }
@@ -631,13 +673,24 @@ fun MapScreen(
             }
         }
 
-        // En el modo, los FAB suben con el panel plegado y se ocultan con el panel desplegado (una
-        // lista alta no deja sitio para 4 botones entre ella y la barra superior).
-        val unitSheetOpen = uiState.selectedAsset != null && !isDrawingGeofence && !isTracking
-        val panelLift = if (isTracking || unitSheetOpen) with(density) { sheetOverlapPx.toDp() } else 0.dp
-        // Con la hoja de la unidad desplegada tampoco hay sitio para los 4 botones; minimizada, suben con ella.
-        val fabsVisible = !isDrawingGeofence && todayTrack?.panelExpanded != true &&
-            !(unitSheetOpen && !uiState.isSheetMinimized)
+        // Tarjeta de información de la flecha tocada en la cola del día: flota justo encima de la hoja de la
+        // unidad (o abajo si no hay hoja). No reserva espacio en el mapa: la cámara y el seguimiento no se mueven.
+        if (dayTrailVisible) {
+            dayTrail?.infoCard?.let { card ->
+                val sheetLift = if (uiState.selectedAsset != null) with(density) { sheetOverlapPx.toDp() } else 0.dp
+                RouteInfoCard(
+                    card = card,
+                    onClose = viewModel::onInfoCardDismissed,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = sheetLift)
+                        .fillMaxWidth()
+                        .padding(start = SoltelematicSpacing.lg, end = cardEndInset)
+                        .padding(bottom = SoltelematicSpacing.sm)
+                )
+            }
+        }
+
         if (fabsVisible) {
             Column(
                 modifier = Modifier

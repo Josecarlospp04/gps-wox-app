@@ -7,7 +7,9 @@ import pe.soltelematic.mobile.domain.model.HistoryRoute
 import pe.soltelematic.mobile.domain.model.HistoryStopLeg
 import pe.soltelematic.mobile.ui.history.RouteMapData
 import pe.soltelematic.mobile.ui.history.distanceMeters
+import pe.soltelematic.mobile.ui.map.engine.ArrowLayerData
 import pe.soltelematic.mobile.ui.map.engine.RoutePoint
+import pe.soltelematic.mobile.ui.map.engine.TransmissionArrow
 import java.time.Instant
 import java.time.LocalDate
 
@@ -18,7 +20,13 @@ import java.time.LocalDate
 const val MIN_LIVE_POINT_DISTANCE_METERS = 10.0
 
 /** Posición recibida por el sondeo, aún no cubierta por ninguna respuesta de getTodayRoute. */
-data class ProvisionalPoint(val point: GeoPoint, val time: Instant, val speedKph: Double? = null)
+// courseDegrees: rumbo del icono de la unidad en ese sondeo (null = calcularlo desde el punto anterior).
+data class ProvisionalPoint(
+    val point: GeoPoint,
+    val time: Instant,
+    val speedKph: Double? = null,
+    val courseDegrees: Float? = null
+)
 
 /** Última hora que cubre el recorrido (fin de cualquier tramo o última posición de un trayecto). */
 fun HistoryRoute.coveredUntil(): Instant? =
@@ -39,7 +47,12 @@ fun HistoryRoute.lastPoint(): GeoPoint? = when (val leg = legs.lastOrNull()) {
  * MIN_LIVE_POINT_DISTANCE_METERS del último punto (el último provisional o, sin ninguno, el final
  * del recorrido). Si no, devuelve el mismo estado.
  */
-fun TodayTrackState.withLivePoint(point: GeoPoint, time: Instant, speedKph: Double? = null): TodayTrackState {
+fun TodayTrackState.withLivePoint(
+    point: GeoPoint,
+    time: Instant,
+    speedKph: Double? = null,
+    courseDegrees: Float? = null
+): TodayTrackState {
     val current = route ?: return this
     if (status != TodayTrackStatus.READY) return this
     val covered = current.coveredUntil()
@@ -48,7 +61,7 @@ fun TodayTrackState.withLivePoint(point: GeoPoint, time: Instant, speedKph: Doub
     if (last != null && !time.isAfter(last.time)) return this
     val reference = last?.point ?: current.lastPoint() ?: return this
     if (distanceMeters(reference, point) <= MIN_LIVE_POINT_DISTANCE_METERS) return this
-    return copy(provisional = provisional + ProvisionalPoint(point, time, speedKph))
+    return copy(provisional = provisional + ProvisionalPoint(point, time, speedKph, courseDegrees))
 }
 
 /**
@@ -147,3 +160,13 @@ fun TodayTrackState.provisionalRoutePath(): List<RoutePoint> {
     val anchor = route?.lastPoint() ?: return emptyList()
     return listOf(RoutePoint(anchor, null)) + provisional.map { RoutePoint(it.point, it.speedKph) }
 }
+
+/** Flechas de la Última ruta: las de la ruta cargada más las de los puntos en vivo; null sin ruta. */
+fun TodayTrackState.overlayArrows(): ArrowLayerData? {
+    val data = mapData ?: return null
+    return data.arrows + provisionalArrows(route?.lastPoint(), provisional)
+}
+
+/** La flecha [index] de [overlayArrows] (ruta cargada y luego provisionales), sin reconstruir la capa. */
+fun TodayTrackState.arrowAt(index: Int): TransmissionArrow? =
+    arrowAt(index, mapData?.arrows, route?.lastPoint(), provisional)

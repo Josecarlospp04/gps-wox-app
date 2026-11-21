@@ -7,6 +7,7 @@ import pe.soltelematic.mobile.domain.model.HistoryStopLeg
 import pe.soltelematic.mobile.domain.model.RouteEventType
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerKey
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerRole
+import pe.soltelematic.mobile.ui.map.engine.TransmissionArrow
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -14,7 +15,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Qué representa el icono tocado en el mapa (título de la tarjeta de información). */
-enum class InfoCardKind { IGNITION_ON, IGNITION_OFF, STOP, ROUTE_START, ROUTE_END }
+enum class InfoCardKind { IGNITION_ON, IGNITION_OFF, STOP, ROUTE_START, ROUTE_END, TRANSMISSION }
 
 /**
  * Contenido de la tarjeta de información de un icono del mapa. end y durationRaw solo se llenan en una
@@ -29,12 +30,25 @@ data class InfoCardData(
     val point: GeoPoint?
 )
 
-/** La tarjeta abierta: qué icono la abrió, su contenido y el estado de su dirección. */
+/** Qué abrió la tarjeta: un icono de la ruta (parada, partida/llegada, evento) o una flecha de transmisión. */
+sealed interface InfoCardKey {
+    data class Marker(val key: RouteMarkerKey) : InfoCardKey
+    data class Arrow(val index: Int) : InfoCardKey
+}
+
+/** La tarjeta abierta: qué la abrió, su contenido y el estado de su dirección. */
 data class InfoCardState(
-    val key: RouteMarkerKey,
+    val key: InfoCardKey,
     val data: InfoCardData,
     val address: AddressResolution
 )
+
+/**
+ * Contenido de la tarjeta de una flecha de transmisión: fecha y hora de la posición y el punto, del que
+ * salen la dirección y las coordenadas. Sin fin ni duración: es un instante, no una parada.
+ */
+fun TransmissionArrow.toInfoCardData(): InfoCardData =
+    InfoCardData(InfoCardKind.TRANSMISSION, start = time, end = null, durationRaw = null, point = point)
 
 /**
  * Datos de la tarjeta para el icono [key], o null si ya no existe en la ruta (p. ej. tras un

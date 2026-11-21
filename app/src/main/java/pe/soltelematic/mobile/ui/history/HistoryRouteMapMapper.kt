@@ -7,10 +7,12 @@ import pe.soltelematic.mobile.domain.model.HistoryPosition
 import pe.soltelematic.mobile.domain.model.HistoryRoute
 import pe.soltelematic.mobile.domain.model.HistoryStopLeg
 import pe.soltelematic.mobile.domain.model.RouteEventType
+import pe.soltelematic.mobile.ui.map.engine.ArrowLayerData
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerData
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerRole
 import pe.soltelematic.mobile.ui.map.engine.RoutePoint
 import pe.soltelematic.mobile.ui.map.engine.RoutePolyline
+import pe.soltelematic.mobile.ui.map.engine.TransmissionArrow
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -19,7 +21,10 @@ import kotlin.math.sqrt
 
 data class RouteMapData(
     val polylines: List<RoutePolyline>,
-    val markers: List<RouteMarkerData>
+    val markers: List<RouteMarkerData>,
+    // Una flecha por cada posición de los tramos en movimiento (ver toTransmissionArrows). Se calcula
+    // junto al resto, fuera del hilo principal, para no repetir el trabajo en cada cuadro.
+    val arrows: ArrowLayerData = ArrowLayerData.EMPTY
 )
 
 // Umbral para considerar "el mismo sitio" el punto de partida y el de llegada de un día ida y
@@ -93,8 +98,28 @@ fun HistoryRoute.toRouteMapData(): RouteMapData {
 
     return RouteMapData(
         polylines = polylines,
-        markers = stopMarkers + listOfNotNull(startMarker, endMarker) + eventMarkers
+        markers = stopMarkers + listOfNotNull(startMarker, endMarker) + eventMarkers,
+        arrows = ArrowLayerData(toTransmissionArrows())
     )
+}
+
+/**
+ * Una flecha por cada posición GPS de los tramos "drive" (las paradas no traen posiciones), en orden
+ * cronológico, con el rumbo calculado entre puntos (toBearings: el historial no lo trae). Recorre todos
+ * los puntos: llamar fuera del hilo principal.
+ */
+fun HistoryRoute.toTransmissionArrows(): List<TransmissionArrow> {
+    val points = toPlaybackPoints()
+    val bearings = points.toBearings()
+    return points.mapIndexed { index, playbackPoint ->
+        val position = playbackPoint.position
+        TransmissionArrow(
+            point = position.point,
+            bearingDeg = bearings[index],
+            time = position.time,
+            speedKph = position.speedText.toSpeedKphOrNull()
+        )
+    }
 }
 
 /**

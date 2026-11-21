@@ -124,6 +124,12 @@ interface RouteMapEngine {
         mapType: MapType,
         // Límites de las bandas de color de la línea por velocidad (preferencia de Cuenta). Sin valor
         // por defecto, mismo motivo que playbackPoint.
-        speedRanges: SpeedRanges
+        speedRanges: SpeedRanges,
+        // Flechas de transmisión (una por posición de los tramos en movimiento); null = sin flechas. Sin
+        // valor por defecto, mismo motivo que playbackPoint.
+        arrows: ArrowLayerData?,
+        // Toque en una flecha (índice en arrows): solo si el toque no cayó en un marcador y hay una flecha a
+        // menos de ~24 dp; si no, onMapClick de siempre. Sin valor por defecto, mismo motivo que playbackPoint.
+        onArrowClick: (Int) -> Unit
     )
 }

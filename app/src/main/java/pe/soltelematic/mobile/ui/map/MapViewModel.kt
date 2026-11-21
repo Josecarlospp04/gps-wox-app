@@ -47,6 +47,10 @@ import pe.soltelematic.mobile.domain.repository.AssetDetailRepository
 import pe.soltelematic.mobile.domain.repository.AssetRepository
 import pe.soltelematic.mobile.domain.repository.GeofencesRepository
 import pe.soltelematic.mobile.ui.history.AddressResolution
+import pe.soltelematic.mobile.ui.history.InfoCardData
+import pe.soltelematic.mobile.ui.history.InfoCardKey
+import pe.soltelematic.mobile.ui.history.RouteMapData
+import pe.soltelematic.mobile.ui.history.toInfoCardData
 import pe.soltelematic.mobile.ui.history.InfoCardState
 import pe.soltelematic.mobile.ui.history.infoCardFor
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerKey
@@ -71,6 +75,12 @@ class MapViewModel(
     private val assetDetailRepository: AssetDetailRepository,
     private val mapFocusRequestBus: MapFocusRequestBus
 ) : ViewModel() {
+
+    // history de hoy compartido: estadísticas de la hoja y cola del día salen de UNA sola petición (ver SharedTodayRoute).
+    private val sharedTodayRoute = SharedTodayRoute(
+        now = { SystemClock.elapsedRealtime() },
+        fetch = { id -> assetDetailRepository.getTodayRoute(id) }
+    )
 
     // Caché de direcciones por coordenada exacta, mismo patrón que HistoryViewModel/EventsViewModel:
     // vive mientras viva este ViewModel (una entrada al mapa), no persiste entre reaperturas.
@@ -124,6 +134,10 @@ class MapViewModel(
     private var liveLoopAssetId: Int? = null
     private var lastRefreshFailed = false
     private var lastTrackedId: Int? = null
+    // Cola del día (ver DayTrail.kt): aviso de resincronización inmediata y último estado de movimiento visto.
+    private val dayTrailRefreshNow = Channel<Unit>(Channel.CONFLATED)
+    private var lastDayTrailId: Int? = null
+    private var lastDayTrailMoving: Boolean? = null
     private var lastTrackedMoving: Boolean? = null
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -154,6 +168,7 @@ class MapViewModel(
                 resolvePendingFocusIfNeeded(assets)
                 onAssetsUpdatedForTrack(assets)
                 refreshSensorsIfNeeded(assets)
+                onAssetsUpdatedForDayTrail(assets)
             }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
@@ -172,6 +187,17 @@ class MapViewModel(
                     liveLoopAssetId = id
                     liveLoop(id, refreshFirst = resumed)
                 }
+        }
+        // Cola del día: el bucle solo corre con una unidad resaltada, la app en primer plano y la pestaña Mapa
+        // visible. Sin unidad (o con la Última ruta activa) la limpia; en segundo plano se pausa conservándola.
+        viewModelScope.launch {
+            combine(
+                _uiState.map { it.dayTrailSubjectId() }.distinctUntilChanged(),
+                isForeground,
+                mapVisible
+            ) { id, foreground, visible -> id to (foreground && visible) }
+                .distinctUntilChanged()
+                .collectLatest { (id, active) -> runDayTrail(id, active) }
         }
         viewModelScope.launch {
             unseenEventsPoller.unseenCount.collect { count ->
@@ -576,13 +602,33 @@ class MapViewModel(
     fun onRouteMarkerTapped(key: RouteMarkerKey) {
         val track = _uiState.value.todayTrack ?: return
         val data = track.route?.infoCardFor(key) ?: return
+        showInfoCard(InfoCardKey.Marker(key), data)
+    }
+
+    /**
+     * Toque en una flecha de transmisión (índice de la capa dibujada): abre su tarjeta con fecha, hora,
+     * dirección y coordenadas. Vale para la Última ruta y para la cola del día; no mueve la cámara ni toca
+     * la selección, el seguimiento o la hoja.
+     */
+    fun onArrowTapped(index: Int) {
+        val state = _uiState.value
+        val arrow = when {
+            state.todayTrack != null -> state.todayTrack.arrowAt(index)
+            state.dayTrail?.status == DayTrailStatus.READY -> state.dayTrail.arrowAt(index)
+            else -> null
+        } ?: return
+        showInfoCard(InfoCardKey.Arrow(index), arrow.toInfoCardData())
+    }
+
+    /** Abre la tarjeta en la Última ruta o, si no está activa, en la cola del día; resuelve la dirección con addressCache. */
+    private fun showInfoCard(key: InfoCardKey, data: InfoCardData) {
         val point = data.point
         val address = when {
             point == null -> AddressResolution.Resolved(null)
             addressCache.containsKey(point) -> AddressResolution.Resolved(addressCache.getValue(point))
             else -> AddressResolution.Loading
         }
-        updateTrack { it.copy(infoCard = InfoCardState(key, data, address)) }
+        updateActiveInfoCard { InfoCardState(key, data, address) }
         if (address !is AddressResolution.Loading || point == null) return
         viewModelScope.launch {
             val resolved = when (val result = assetDetailRepository.getAddress(point.lat, point.lng)) {
@@ -591,19 +637,32 @@ class MapViewModel(
             }
             addressCache[point] = resolved
             // Descarta la respuesta si la tarjeta ya es otra o se cerró.
-            updateTrack { current ->
-                val card = current.infoCard
+            updateActiveInfoCard { card ->
                 if (card != null && card.key == key && card.data.point == point) {
-                    current.copy(infoCard = card.copy(address = AddressResolution.Resolved(resolved)))
+                    card.copy(address = AddressResolution.Resolved(resolved))
                 } else {
-                    current
+                    card
                 }
             }
         }
     }
 
+    // La tarjeta vive en la Última ruta si el modo está activo y, si no, en la cola del día.
+    private fun updateActiveInfoCard(transform: (InfoCardState?) -> InfoCardState?) {
+        _uiState.update { state ->
+            val track = state.todayTrack
+            val trail = state.dayTrail
+            when {
+                track != null -> state.copy(todayTrack = track.copy(infoCard = transform(track.infoCard)))
+                trail != null -> state.copy(dayTrail = trail.copy(infoCard = transform(trail.infoCard)))
+                else -> state
+            }
+        }
+    }
+
     /** Botón de cerrar de la tarjeta, o toque en el mapa vacío (no sale del modo). */
-    fun onInfoCardDismissed() = updateTrack { if (it.infoCard == null) it else it.copy(infoCard = null) }
+    fun onInfoCardDismissed() = updateActiveInfoCard { null }
+
 
     /** "Ajustar zoom" dentro del modo: vuelve a encuadrar el recorrido completo. */
     fun onTrackReframe() {
@@ -692,7 +751,7 @@ class MapViewModel(
         if (track.dayDate != LocalDate.now()) return
         val position = asset.position ?: return
         val speedKph = speedToKph(asset.speedKph, asset.speedUnit)
-        updateTrack { it.withLivePoint(position, asset.lastSeenAt ?: Instant.now(), speedKph) }
+        updateTrack { it.withLivePoint(position, asset.lastSeenAt ?: Instant.now(), speedKph, asset.icon.courseDegrees) }
     }
 
     private suspend fun liveLoop(id: Int, refreshFirst: Boolean) {
@@ -741,6 +800,96 @@ class MapViewModel(
                     _todayRefreshFailed.tryEmit(Unit)
                 }
             }
+        }
+    }
+
+    // --- Cola del día ---
+
+    /** Se llama en cada sondeo: puntos en vivo y vigilancia de movimiento de la unidad de la cola del día. */
+    private fun onAssetsUpdatedForDayTrail(assets: List<Asset>) {
+        val trail = _uiState.value.dayTrail
+        if (trail == null) {
+            lastDayTrailId = null
+            lastDayTrailMoving = null
+            return
+        }
+        val asset = assets.firstOrNull { it.id == trail.assetId } ?: return
+        val moving = asset.status.type == AssetStatusType.ONLINE
+        if (lastDayTrailId != trail.assetId) {
+            lastDayTrailId = trail.assetId
+            lastDayTrailMoving = moving
+        } else if (lastDayTrailMoving != moving) {
+            // Empezó o dejó de moverse: resincroniza ya (la ruta de hoy puede haber pasado de vacía a tener viaje).
+            lastDayTrailMoving = moving
+            dayTrailRefreshNow.trySend(Unit)
+        }
+        if (trail.dayDate != LocalDate.now()) return
+        val position = asset.position ?: return
+        val speedKph = speedToKph(asset.speedKph, asset.speedUnit)
+        updateDayTrail(trail.assetId) {
+            it.withLivePoint(position, asset.lastSeenAt ?: Instant.now(), speedKph, asset.icon.courseDegrees)
+        }
+    }
+
+    /**
+     * Cola del día de [id]: carga inicial (o inmediata al reanudar) y, mientras corra el bucle, una
+     * resincronización completa cada DAY_TRAIL_REFRESH_INTERVAL_MS solo si la unidad se mueve (o a pedido,
+     * o si la carga falló). [active] = app en primer plano con la pestaña Mapa visible; sin ella se pausa
+     * conservando lo cargado. Sin unidad ([id] null) limpia el estado.
+     */
+    private suspend fun runDayTrail(id: Int?, active: Boolean) {
+        if (id == null) {
+            lastDayTrailId = null
+            _uiState.update { if (it.dayTrail == null) it else it.copy(dayTrail = null) }
+            return
+        }
+        if (!active) return
+        dayTrailRefreshNow.tryReceive() // descarta avisos acumulados mientras estaba en pausa
+        startOrResumeDayTrail(id)
+        while (true) {
+            val forced = withTimeoutOrNull(DAY_TRAIL_REFRESH_INTERVAL_MS) { dayTrailRefreshNow.receive(); true } ?: false
+            val trail = _uiState.value.dayTrail
+            if (trail == null || trail.assetId != id || trail.isStaleDay(LocalDate.now())) {
+                startOrResumeDayTrail(id)
+                continue
+            }
+            val moving = _uiState.value.assets.firstOrNull { it.id == id }?.status?.type == AssetStatusType.ONLINE
+            if (forced || moving || trail.status != DayTrailStatus.READY && trail.status != DayTrailStatus.EMPTY) {
+                fetchDayTrail(id)
+            }
+        }
+    }
+
+    private suspend fun startOrResumeDayTrail(id: Int) {
+        val existing = _uiState.value.dayTrail
+        if (existing == null || existing.assetId != id || existing.isStaleDay(LocalDate.now())) {
+            _uiState.update { it.copy(dayTrail = DayTrail(assetId = id)) }
+        }
+        fetchDayTrail(id)
+    }
+
+    /** history de hoy (00:00 a ahora, compartido con las estadísticas de la hoja) y mapeo a línea + flechas fuera del hilo principal. */
+    private suspend fun fetchDayTrail(id: Int) {
+        when (val result = sharedTodayRoute.get(id)) {
+            is ApiResult.Success -> {
+                val route = result.data
+                // Sin viaje hoy: no hay nada que mapear, la cola de siempre se queda.
+                val mapData = if (route.hasDrive()) {
+                    withContext(Dispatchers.Default) { route.toRouteMapData() }
+                } else {
+                    RouteMapData(emptyList(), emptyList())
+                }
+                updateDayTrail(id) { it.withRefreshedRoute(route, mapData) }
+            }
+            is ApiResult.Error -> updateDayTrail(id) { it.withFailure() }
+        }
+    }
+
+    // Descarta el resultado si llegó tarde: ya es otra unidad (o ninguna).
+    private fun updateDayTrail(assetId: Int, transform: (DayTrail) -> DayTrail) {
+        _uiState.update { state ->
+            val trail = state.dayTrail
+            if (trail == null || trail.assetId != assetId) state else state.copy(dayTrail = transform(trail))
         }
     }
 
@@ -841,12 +990,14 @@ class MapViewModel(
     private fun loadSelectedAssetStats(id: Int) {
         statsJob?.cancel()
         statsJob = viewModelScope.launch {
-            when (val result = assetDetailRepository.getTodayStats(id)) {
+            // Las mismas estadísticas que devolvía getTodayStats (HistoryRoute.periodStats), de la misma
+            // respuesta de history que usa la cola del día: una sola petición para las dos.
+            when (val result = sharedTodayRoute.get(id)) {
                 is ApiResult.Success -> _uiState.update { state ->
                     // Puede llegar tarde, después de que el usuario ya tocó otro marcador o
                     // cerró la hoja -- no pisar un estado que ya no corresponde a esta unidad.
                     if (state.selectedAssetId == id) {
-                        state.copy(isSelectedAssetStatsLoading = false, selectedAssetStats = result.data)
+                        state.copy(isSelectedAssetStatsLoading = false, selectedAssetStats = result.data.periodStats)
                     } else {
                         state
                     }
@@ -929,6 +1080,8 @@ class MapViewModel(
                     track.status == TodayTrackStatus.ERROR -> onTodayTrackRetry()
                     else -> refreshNow.trySend(Unit)
                 }
+                // La cola del día (unidad resaltada) también se resincroniza ya.
+                if (_uiState.value.dayTrail != null) dayTrailRefreshNow.trySend(Unit)
             }
             delay(refreshSpinnerRemainingMs(startedAt, SystemClock.elapsedRealtime()))
             _uiState.update { it.copy(isRefreshing = false) }

@@ -7,6 +7,17 @@ import android.graphics.Paint
 import android.graphics.Path
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import pe.soltelematic.mobile.ui.map.engine.ArrowLayerData
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
@@ -108,7 +119,9 @@ class GoogleRouteMapEngine(private val imageLoader: ImageLoader) : RouteMapEngin
         unitIcon: AssetIcon?,
         onCameraGesture: () -> Unit,
         mapType: MapType,
-        speedRanges: SpeedRanges
+        speedRanges: SpeedRanges,
+        arrows: ArrowLayerData?,
+        onArrowClick: (Int) -> Unit
     ) {
         // Casteo seguro: el único MapCameraController que existe hoy para este contrato es el
         // que devuelve rememberCameraController() de esta misma clase.
@@ -185,12 +198,66 @@ class GoogleRouteMapEngine(private val imageLoader: ImageLoader) : RouteMapEngin
         }
         val routeColors = LocalSoltelematicColors.current
 
+        // Flechas de transmisión: capa Canvas sobre el mapa. El toque en el mapa (que el SDK solo entrega si
+        // NO cayó en un marcador) busca primero la flecha más cercana.
+        val arrowLayer = arrows?.takeIf { it.size > 0 }
+        val currentArrowLayer by rememberUpdatedState(arrowLayer)
+        val currentOnArrowClick by rememberUpdatedState(onArrowClick)
+        var mapViewSize by remember { mutableStateOf(IntSize.Zero) }
+        val pixelDensity = LocalDensity.current.density
+        // Dónde fue el último toque (px dentro del mapa). El marcador de reproducción de la unidad consume su
+        // toque sin entregar el punto -- y su área táctil es mayor que su dibujo --, así que las flechas bajo él
+        // no se podían tocar: su onClick reenvía el toque a la búsqueda de flechas con este punto. Las paradas, los
+        // eventos y A/B siguen con su propio callback, con prioridad.
+        val lastTouch = remember { FloatArray(2) }
+        val forwardTapToArrows: () -> Unit = {
+            currentArrowLayer
+                ?.let { layer ->
+                    arrowIndexAtScreen(
+                        layer = layer,
+                        camera = googleController.cameraPositionState.position,
+                        viewSize = mapViewSize,
+                        paddingPx = null,
+                        density = pixelDensity,
+                        tapX = lastTouch[0],
+                        tapY = lastTouch[1]
+                    )
+                }
+                ?.let { currentOnArrowClick(it) }
+        }
+
+        Box(modifier = modifier.onSizeChanged { mapViewSize = it }.clipToBounds()) {
         GoogleMap(
-            modifier = modifier,
+            // Pasada Initial y sin consumir: solo anota dónde toca el dedo (ver forwardTapToArrows).
+            modifier = Modifier.fillMaxSize().pointerInput(lastTouch) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.firstOrNull()?.let {
+                            lastTouch[0] = it.position.x
+                            lastTouch[1] = it.position.y
+                        }
+                    }
+                }
+            },
             cameraPositionState = googleController.cameraPositionState,
             properties = MapProperties(mapType = mapType.toGoogleMapType()),
-            uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false),
-            onMapClick = { onMapClick() }
+            // tiltGesturesEnabled = false: la proyección de las flechas es exacta con inclinación 0. Rotar
+            // sigue permitido (la proyección lo admite).
+            uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false, tiltGesturesEnabled = false),
+            onMapClick = { latLng ->
+                val hit = currentArrowLayer?.let { layer ->
+                    arrowIndexAtTap(
+                        layer = layer,
+                        camera = googleController.cameraPositionState.position,
+                        viewSize = mapViewSize,
+                        paddingPx = null,
+                        density = pixelDensity,
+                        tap = latLng
+                    )
+                }
+                if (hit != null) currentOnArrowClick(hit) else onMapClick()
+            }
         ) {
             // Tramo seleccionado aparte, siempre a fidelidad completa (nunca pasa por el
             // presupuesto de puntos ni por simplify): es un solo Polyline, no miles, así que no
@@ -279,7 +346,7 @@ class GoogleRouteMapEngine(private val imageLoader: ImageLoader) : RouteMapEngin
                         flat = unitIconRotates,
                         anchor = Offset(0.5f, 0.5f),
                         zIndex = 2f,
-                        onClick = { true }
+                        onClick = { forwardTapToArrows(); true }
                     )
                     if (!unitIconRotates) {
                         // Caso B: el PNG es un pin de gota que nunca rota (ver
@@ -292,7 +359,7 @@ class GoogleRouteMapEngine(private val imageLoader: ImageLoader) : RouteMapEngin
                             flat = true,
                             anchor = BEARING_BADGE_ANCHOR,
                             zIndex = 3f,
-                            onClick = { true }
+                            onClick = { forwardTapToArrows(); true }
                         )
                     }
                 } else {
@@ -306,10 +373,19 @@ class GoogleRouteMapEngine(private val imageLoader: ImageLoader) : RouteMapEngin
                         flat = true,
                         anchor = Offset(0.5f, 0.5f),
                         zIndex = 2f,
-                        onClick = { true }
+                        onClick = { forwardTapToArrows(); true }
                     )
                 }
             }
+        }
+        arrowLayer?.let { layer ->
+            RouteArrowsOverlay(
+                layer = layer,
+                cameraPositionState = googleController.cameraPositionState,
+                paddingPx = { null },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         }
     }
 }

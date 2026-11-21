@@ -170,6 +170,7 @@ fun HistoryScreen(
                     onLegSelected = viewModel::onLegSelected,
                     infoCard = uiState.infoCard,
                     onMarkerTapped = viewModel::onMarkerTapped,
+                    onArrowTapped = viewModel::onArrowTapped,
                     onInfoCardDismissed = viewModel::onInfoCardDismissed,
                     onStopRowVisible = viewModel::onStopRowVisible,
                     playbackPoints = uiState.playbackPoints,
@@ -319,6 +320,7 @@ private fun HistoryContent(
     onLegSelected: (Int) -> Unit,
     infoCard: InfoCardState?,
     onMarkerTapped: (RouteMarkerKey) -> Unit,
+    onArrowTapped: (Int) -> Unit,
     onInfoCardDismissed: () -> Unit,
     onStopRowVisible: (Int, GeoPoint) -> Unit,
     playbackPoints: List<HistoryPlaybackPoint>,
@@ -391,7 +393,9 @@ private fun HistoryContent(
             unitIcon = unitIcon,
             onCameraGesture = { followPlaybackCamera = false },
             mapType = mapType,
-            speedRanges = speedRanges
+            speedRanges = speedRanges,
+            arrows = mapData?.arrows,
+            onArrowClick = onArrowTapped
         )
         infoCard?.let { card ->
             RouteInfoCard(

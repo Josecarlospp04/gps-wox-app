@@ -51,7 +51,9 @@ private fun HistoryRouteMapPreview() {
             unitIcon = null,
             onCameraGesture = {},
             mapType = MapType.NORMAL,
-            speedRanges = SpeedRanges.DEFAULT
+            speedRanges = SpeedRanges.DEFAULT,
+            arrows = null,
+            onArrowClick = {}
         )
     }
 }
