@@ -40,6 +40,7 @@ import org.koin.core.parameter.parametersOf
 import pe.soltelematic.mobile.R
 import pe.soltelematic.mobile.core.result.ApiError
 import pe.soltelematic.mobile.domain.model.AssetDetail
+import pe.soltelematic.mobile.ui.commands.toCommandTarget
 import pe.soltelematic.mobile.ui.navigation.ASSET_DETAIL_TAB_SENSORS
 import pe.soltelematic.mobile.ui.theme.SoltelematicShapes
 import pe.soltelematic.mobile.ui.theme.SoltelematicSpacing
@@ -64,23 +65,7 @@ fun AssetDetailScreen(
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-    val networkErrorMessage = stringResource(R.string.asset_detail_command_network_error)
-
-    LaunchedEffect(Unit) {
-        viewModel.commandResult.collect { event ->
-            val message = when (event) {
-                is CommandResultEvent.Success -> event.message
-                // Ya trae el nombre de la unidad incluido (ver SendCommandController en el
-                // servidor) -- varias líneas solo si el comando se manda a más de un dispositivo,
-                // lo que hoy no pasa desde la ficha (siempre es una sola unidad).
-                is CommandResultEvent.Rejected -> event.errors.joinToString("\n")
-                CommandResultEvent.NetworkError -> networkErrorMessage
-            }
-            if (message.isNotBlank()) {
-                coroutineScope.launch { snackbarHostState.showSnackbar(message) }
-            }
-        }
-    }
+    val unnamed = stringResource(R.string.asset_unnamed)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -121,13 +106,12 @@ fun AssetDetailScreen(
             )
         },
         bottomBar = {
-            if (uiState.detail != null) {
+            uiState.detail?.let { detail ->
                 DetailActionsFooter(
                     onOpenHistory = onOpenHistory,
-                    commands = uiState.commands,
-                    isCommandsLoading = uiState.isCommandsLoading,
-                    sendingCommandType = uiState.sendingCommandType,
-                    onSendCommand = viewModel::onSendCommand,
+                    assetId = assetId,
+                    commandTarget = detail.toCommandTarget(unnamed),
+                    onCommandMessage = { message -> coroutineScope.launch { snackbarHostState.showSnackbar(message) } },
                     shareLinkState = uiState.shareLinkState,
                     onShareDurationSelected = viewModel::onShareDurationSelected,
                     onGenerateShareLink = viewModel::onGenerateShareLink,

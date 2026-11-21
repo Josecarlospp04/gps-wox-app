@@ -38,9 +38,8 @@ import pe.soltelematic.mobile.ui.theme.SoltelematicSpacing
  * Barra de atajos bajo los chips de estado del mapa: botones de ancho igual, icono sobre etiqueta.
  * Son atajos -- las herramientas siguen en su sitio.
  *
- * [onCommands] es el hueco del cuarto botón (Comandos, Etapa 5): con null no se dibuja y los demás se
- * reparten todo el ancho. Cada botón usa weight(1f), así que sumar uno no obliga a tocar el resto.
- * Etiquetas de una línea con elipsis: a 360 dp con cuatro botones caben ~82 dp cada uno.
+ * Cuatro botones (Actualizar, Sensores, Historial, Comandos), cada uno con weight(1f). Etiquetas de una
+ * línea con elipsis: a 360 dp caben ~82 dp cada uno.
  */
 @Composable
 fun ShortcutBar(
@@ -48,8 +47,8 @@ fun ShortcutBar(
     onRefresh: () -> Unit,
     onSensors: () -> Unit,
     onHistory: () -> Unit,
-    modifier: Modifier = Modifier,
-    onCommands: (() -> Unit)? = null
+    onCommands: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = SoltelematicShapes.small,
@@ -71,9 +70,7 @@ fun ShortcutBar(
             )
             ShortcutButton(Icons.Filled.Sensors, stringResource(R.string.map_shortcut_sensors), onSensors)
             ShortcutButton(Icons.Filled.History, stringResource(R.string.map_shortcut_history), onHistory)
-            if (onCommands != null) {
-                ShortcutButton(Icons.Outlined.Terminal, stringResource(R.string.map_shortcut_commands), onCommands)
-            }
+            ShortcutButton(Icons.Outlined.Terminal, stringResource(R.string.map_shortcut_commands), onCommands)
         }
     }
 }

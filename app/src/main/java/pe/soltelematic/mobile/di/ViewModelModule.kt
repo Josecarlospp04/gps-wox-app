@@ -15,6 +15,7 @@ import pe.soltelematic.mobile.ui.alerts.CreateAlertViewModel
 import pe.soltelematic.mobile.ui.alerts.ManageAlertsViewModel
 import pe.soltelematic.mobile.ui.reports.ReportsViewModel
 import pe.soltelematic.mobile.ui.services.ServicesSelection
+import pe.soltelematic.mobile.ui.commands.CommandsViewModel
 import pe.soltelematic.mobile.ui.services.ServicesViewModel
 import pe.soltelematic.mobile.ui.units.UnitsViewModel
 import java.time.LocalDate
@@ -40,4 +41,5 @@ val viewModelModule = module {
     viewModel { ReportsViewModel(get(), get(), get()) }
     // assetId llega por parametersOf desde ServicesSection (una instancia por unidad).
     viewModel { (assetId: Int) -> ServicesViewModel(assetId, get()) }
+    viewModel { (assetId: Int) -> CommandsViewModel(assetId, get()) }
 }

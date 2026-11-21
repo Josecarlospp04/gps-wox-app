@@ -96,6 +96,8 @@ import pe.soltelematic.mobile.ui.map.engine.MapEngine
 import pe.soltelematic.mobile.ui.map.engine.MapMarkerData
 import pe.soltelematic.mobile.ui.map.engine.MapTailData
 import pe.soltelematic.mobile.ui.map.engine.RouteOverlay
+import pe.soltelematic.mobile.ui.commands.CommandsSheet
+import pe.soltelematic.mobile.ui.commands.toCommandTarget
 import pe.soltelematic.mobile.ui.theme.LocalSoltelematicColors
 import pe.soltelematic.mobile.ui.theme.SoltelematicColors
 import pe.soltelematic.mobile.ui.theme.SoltelematicElevation
@@ -218,12 +220,15 @@ fun MapScreen(
     // Barra de atajos y selector de unidad (ver MapShortcuts.kt). Sensores e Historial actúan sobre la
     // unidad del modo Última ruta o, si no, la resaltada en el mapa; sin ninguna abren el selector.
     var unitPicker by remember { mutableStateOf<UnitPickerPurpose?>(null) }
+    // Unidad cuyo componente de comandos está abierto (hoja compartida con la ficha, ver ui/commands).
+    var commandsAssetId by remember { mutableStateOf<Int?>(null) }
     val shortcutTargetId = shortcutTargetId(trackedAssetId, uiState.highlightedAssetId)
     val runShortcut: (ShortcutAction, Int) -> Unit = { action, id ->
         when (action) {
             ShortcutAction.SENSORS -> onOpenAssetSensors(id)
             // En la Última ruta se abre el día que se está viendo, igual que "Ver historial completo".
             ShortcutAction.HISTORY -> onOpenHistory(id, todayTrack?.takeIf { it.assetId == id }?.dayDate)
+            ShortcutAction.COMMANDS -> commandsAssetId = id
         }
     }
     val onShortcut: (ShortcutAction) -> Unit = { action ->
@@ -601,6 +606,7 @@ fun MapScreen(
                     onRefresh = viewModel::onRefreshRequested,
                     onSensors = { onShortcut(ShortcutAction.SENSORS) },
                     onHistory = { onShortcut(ShortcutAction.HISTORY) },
+                    onCommands = { onShortcut(ShortcutAction.COMMANDS) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -779,10 +785,28 @@ fun MapScreen(
                     UnitPickerPurpose.SEARCH -> viewModel.onTrackTodaySelected(id)
                     UnitPickerPurpose.SENSORS -> runShortcut(ShortcutAction.SENSORS, id)
                     UnitPickerPurpose.HISTORY -> onOpenHistory(id, null)
+                    UnitPickerPurpose.COMMANDS -> runShortcut(ShortcutAction.COMMANDS, id)
                 }
             },
             onDismiss = { unitPicker = null }
         )
+    }
+
+    // Comandos del atajo: mismo componente que la ficha. El destino se recalcula con la lista viva de
+    // unidades, así que el bloqueo en movimiento y el aviso de reporte antiguo siguen el estado real.
+    commandsAssetId?.let { id ->
+        val unnamed = stringResource(R.string.asset_unnamed)
+        val commandTarget = uiState.assets.firstOrNull { it.id == id }?.toCommandTarget(unnamed)
+        if (commandTarget == null) {
+            commandsAssetId = null
+        } else {
+            CommandsSheet(
+                assetId = id,
+                target = commandTarget,
+                onMessage = { message -> coroutineScope.launch { snackbarHostState.showSnackbar(message) } },
+                onDismiss = { commandsAssetId = null }
+            )
+        }
     }
 
     geofenceCreation?.let { creation ->

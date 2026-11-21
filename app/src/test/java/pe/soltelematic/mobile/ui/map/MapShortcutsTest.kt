@@ -73,6 +73,22 @@ class MapShortcutsTest {
             ShortcutResolution.PickUnit(UnitPickerPurpose.HISTORY),
             resolveShortcut(ShortcutAction.HISTORY, targetId = null)
         )
+        assertEquals(
+            ShortcutResolution.PickUnit(UnitPickerPurpose.COMMANDS),
+            resolveShortcut(ShortcutAction.COMMANDS, targetId = null)
+        )
+    }
+
+    @Test
+    fun `Comandos usa la misma unidad destino que los demas atajos`() {
+        assertEquals(
+            ShortcutResolution.Run(ShortcutAction.COMMANDS, 4),
+            resolveShortcut(ShortcutAction.COMMANDS, targetId = shortcutTargetId(trackedAssetId = null, highlightedAssetId = 4))
+        )
+        assertEquals(
+            ShortcutResolution.Run(ShortcutAction.COMMANDS, 3),
+            resolveShortcut(ShortcutAction.COMMANDS, targetId = shortcutTargetId(trackedAssetId = 3, highlightedAssetId = null))
+        )
     }
 
     // --- Lista del selector ---

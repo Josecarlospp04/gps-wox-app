@@ -144,6 +144,7 @@ private fun UnitPickerPurpose.titleRes(): Int = when (this) {
     UnitPickerPurpose.SEARCH -> R.string.unit_picker_title_search
     UnitPickerPurpose.SENSORS -> R.string.unit_picker_title_sensors
     UnitPickerPurpose.HISTORY -> R.string.unit_picker_title_history
+    UnitPickerPurpose.COMMANDS -> R.string.unit_picker_title_commands
 }
 
 // Tope de alto del selector: con pocas unidades se ajusta al contenido; con muchas, la lista hace scroll.

@@ -8,10 +8,10 @@ import java.util.Locale
 // de Android acá, para poder probarla con JUnit puro (mismo criterio que TodayTrackLive.kt).
 
 /** Qué hace un botón de la barra de atajos que actúa sobre una unidad. */
-enum class ShortcutAction { SENSORS, HISTORY }
+enum class ShortcutAction { SENSORS, HISTORY, COMMANDS }
 
 /** Para qué se abrió el selector de unidad: un atajo, o el desplegable del buscador. */
-enum class UnitPickerPurpose { SEARCH, SENSORS, HISTORY }
+enum class UnitPickerPurpose { SEARCH, SENSORS, HISTORY, COMMANDS }
 
 /**
  * Unidad sobre la que actúan Sensores e Historial: la de la Última ruta si el modo está activo (en el
@@ -37,6 +37,7 @@ fun resolveShortcut(action: ShortcutAction, targetId: Int?): ShortcutResolution 
 fun ShortcutAction.toPickerPurpose(): UnitPickerPurpose = when (this) {
     ShortcutAction.SENSORS -> UnitPickerPurpose.SENSORS
     ShortcutAction.HISTORY -> UnitPickerPurpose.HISTORY
+    ShortcutAction.COMMANDS -> UnitPickerPurpose.COMMANDS
 }
 
 /**
