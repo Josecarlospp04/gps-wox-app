@@ -10,5 +10,11 @@ fun DeviceServiceDto.toDomain(): DeviceService = DeviceService(
     name = name,
     expiresText = expires,
     expired = expired ?: false,
-    description = description?.takeIf { it.isNotBlank() }
+    description = description?.takeIf { it.isNotBlank() },
+    expirationBy = expirationBy,
+    interval = interval,
+    lastService = lastService,
+    triggerEventLeft = triggerEventLeft,
+    renewAfterExpiration = renewAfterExpiration ?: false,
+    email = email?.takeIf { it.isNotBlank() }
 )

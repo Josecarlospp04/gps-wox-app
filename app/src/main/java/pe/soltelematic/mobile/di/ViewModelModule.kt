@@ -14,10 +14,14 @@ import pe.soltelematic.mobile.ui.parameters.ParameterChartsViewModel
 import pe.soltelematic.mobile.ui.alerts.CreateAlertViewModel
 import pe.soltelematic.mobile.ui.alerts.ManageAlertsViewModel
 import pe.soltelematic.mobile.ui.reports.ReportsViewModel
+import pe.soltelematic.mobile.ui.services.ServicesSelection
+import pe.soltelematic.mobile.ui.services.ServicesViewModel
 import pe.soltelematic.mobile.ui.units.UnitsViewModel
 import java.time.LocalDate
 
 val viewModelModule = module {
+    // Última unidad elegida en Informes -> Servicios, en memoria mientras la app esté abierta.
+    single { ServicesSelection() }
     viewModel { LoginViewModel(get(), get(), get()) }
     viewModel { ForgotPasswordViewModel(get()) }
     viewModel { MapViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
@@ -34,4 +38,6 @@ val viewModelModule = module {
     // alertId llega por parametersOf solo al EDITAR (ver CreateAlertScreen); sin parámetros = crear.
     viewModel { params -> CreateAlertViewModel(params.getOrNull<Int>(), get()) }
     viewModel { ReportsViewModel(get(), get(), get()) }
+    // assetId llega por parametersOf desde ServicesSection (una instancia por unidad).
+    viewModel { (assetId: Int) -> ServicesViewModel(assetId, get()) }
 }

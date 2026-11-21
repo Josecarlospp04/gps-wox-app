@@ -11,6 +11,8 @@ import pe.soltelematic.mobile.data.remote.dto.ServiceCreateFormDto
 import pe.soltelematic.mobile.data.remote.dto.ServiceCreateRequestDto
 import pe.soltelematic.mobile.data.remote.dto.ServiceCreateResponseDto
 import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.PUT
 import retrofit2.http.FieldMap
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
@@ -62,6 +64,14 @@ interface AssetDetailApi {
     // DTO (ver ServiceCreateRequestDto), no hace falta FieldMap.
     @POST("device/{id}/services")
     suspend fun createService(@Path("id") id: Int, @Body request: ServiceCreateRequestDto): ServiceCreateResponseDto
+
+    // PUT services/{service_id} y DELETE services/{service_id} (parche 6 del servidor): mismo cuerpo que el
+    // alta; el DELETE responde {"status":1,"id":N}.
+    @PUT("services/{id}")
+    suspend fun updateService(@Path("id") serviceId: Int, @Body request: ServiceCreateRequestDto): ServiceCreateResponseDto
+
+    @DELETE("services/{id}")
+    suspend fun deleteService(@Path("id") serviceId: Int): ServiceCreateResponseDto
 
     // FieldMap en vez de @Field por parámetro: el cuerpo mezcla los tres campos fijos (connection/
     // device_id/type) con los atributos propios de cada comando, cuyo nombre lo decide el servidor

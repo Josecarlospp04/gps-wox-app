@@ -43,11 +43,20 @@ import pe.soltelematic.mobile.ui.theme.SoltelematicSpacing
  * usan el desplegable del buscador y los atajos Sensores / Historial cuando no hay unidad
  * seleccionada. [purpose] solo decide el título; qué se hace al elegir lo decide quien lo abre.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnitPickerSheet(
     assets: List<Asset>,
     purpose: UnitPickerPurpose,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit
+) = UnitPickerSheet(assets = assets, title = stringResource(purpose.titleRes()), onPick = onPick, onDismiss = onDismiss)
+
+/** El mismo selector con un título propio (lo usa Informes -> Servicios). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UnitPickerSheet(
+    assets: List<Asset>,
+    title: String,
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -69,7 +78,7 @@ fun UnitPickerSheet(
             verticalArrangement = Arrangement.spacedBy(SoltelematicSpacing.sm)
         ) {
             Text(
-                text = stringResource(purpose.titleRes()),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )

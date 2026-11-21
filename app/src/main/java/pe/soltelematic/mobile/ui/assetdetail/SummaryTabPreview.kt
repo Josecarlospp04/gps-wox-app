@@ -75,7 +75,6 @@ private fun AssetDetailPreviewSample(name: String, statusTitle: String? = null):
     lastSeenAt = Instant.parse("2026-08-29T18:59:05Z"),
     lastSeenFormatted = "29-08-2026 13:59:05",
     sensors = emptyList(),
-    services = emptyList(),
     driver = null
 )
 

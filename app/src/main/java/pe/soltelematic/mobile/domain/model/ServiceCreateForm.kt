@@ -45,5 +45,9 @@ data class ServiceCreateRequest(
     val interval: Int,
     val lastService: String,
     val triggerEventLeft: Int,
-    val description: String?
+    val description: String?,
+    // Solo al EDITAR: lo que el formulario no expone se reenvía tal cual para no borrarlo (en la creación
+    // valen los defaults de siempre).
+    val renewAfterExpiration: Boolean = false,
+    val email: String = ""
 )

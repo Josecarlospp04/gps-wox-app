@@ -164,7 +164,6 @@
     <string name="asset_detail_today_empty">Sin datos de hoy todavía</string>
     <string name="asset_detail_tab_summary">Resumen</string>
     <string name="asset_detail_tab_sensors">Sensores</string>
-    <string name="asset_detail_tab_services">Servicios</string>
     <string name="asset_detail_tab_driver">Conductor</string>
 
     <plurals name="asset_detail_sensors_count">
@@ -213,6 +212,22 @@
     <string name="asset_detail_services_empty_message">Esta unidad no tiene servicios de mantenimiento configurados.</string>
 
     <string name="asset_detail_service_add">Nuevo servicio</string>
+    <string name="services_form_title_edit">Editar servicio de mantenimiento</string>
+    <string name="reports_tab_reports">Informes</string>
+    <string name="reports_tab_services">Servicios</string>
+    <string name="services_choose_unit">Elegir unidad</string>
+    <string name="services_change_unit">Cambiar de unidad</string>
+    <string name="services_picker_title">Servicios de…</string>
+    <string name="services_no_unit_title">Elige una unidad</string>
+    <string name="services_no_unit_message">Selecciona la unidad para ver y gestionar sus servicios de mantenimiento.</string>
+    <string name="services_load_error">No se pudieron cargar los servicios.</string>
+    <string name="services_edit">Editar servicio</string>
+    <string name="services_delete">Eliminar servicio</string>
+    <string name="services_delete_title">Eliminar servicio</string>
+    <string name="services_delete_message">¿Eliminar \"%1$s\"? Esta acción no se puede deshacer.</string>
+    <string name="services_delete_confirm">Eliminar</string>
+    <string name="services_delete_cancel">Cancelar</string>
+    <string name="services_delete_error">No se pudo eliminar el servicio.</string>
     <string name="asset_detail_service_form_title">Nuevo servicio de mantenimiento</string>
     <string name="asset_detail_service_name_label">Nombre</string>
     <string name="asset_detail_service_expires_by_label">Expira el</string>
@@ -229,7 +244,7 @@
     <string name="asset_detail_service_save">Guardar</string>
     <string name="asset_detail_service_metadata_error">No se pudo cargar el formulario. Intenta de nuevo.</string>
     <string name="asset_detail_service_retry">Reintentar</string>
-    <string name="asset_detail_service_generic_error">No se pudo crear el servicio. Intenta de nuevo.</string>
+    <string name="asset_detail_service_generic_error">No se pudo guardar el servicio. Intenta de nuevo.</string>
     <string name="asset_detail_service_odometer_zero_warning">Esta unidad no reporta odómetro. El servicio no vencerá hasta que el sensor esté configurado en la plataforma.</string>
     <string name="asset_detail_service_engine_hours_zero_warning">Esta unidad no reporta horas de motor. El servicio no vencerá hasta que el sensor esté configurado en la plataforma.</string>
 

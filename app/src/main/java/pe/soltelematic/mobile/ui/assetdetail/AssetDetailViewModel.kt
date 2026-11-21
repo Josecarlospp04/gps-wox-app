@@ -15,16 +15,11 @@ import pe.soltelematic.mobile.core.result.ApiResult
 import pe.soltelematic.mobile.core.storage.UserPreferencesDataStore
 import pe.soltelematic.mobile.domain.model.GeoPoint
 import pe.soltelematic.mobile.domain.model.SendCommandOutcome
-import pe.soltelematic.mobile.domain.model.ServiceCreateRequest
-import pe.soltelematic.mobile.domain.model.ServiceExpirationBy
 import pe.soltelematic.mobile.domain.repository.AssetDetailRepository
 import pe.soltelematic.mobile.domain.repository.SharingRepository
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-// Mismo formato "yyyy-MM-dd HH:mm:ss" que el resto de la app -- se manda hora LOCAL sin
-// conversión de zona (ver cabecera de ServiceCreateRequestDto y AssetDetailViewModel.onCreateService).
-private val SERVICE_LAST_SERVICE_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
 /**
  * assetId llega como parámetro de Koin (ver ViewModelModule), no de un SavedStateHandle: esta
@@ -50,7 +45,6 @@ class AssetDetailViewModel(
         // assetId, así que arranca en paralelo, en su propia corrutina.
         loadTodayStats()
         loadCommands()
-        loadServices()
         viewModelScope.launch {
             userPreferences.volumeUnit.collect { unit ->
                 _uiState.update { it.copy(volumeUnit = unit) }
@@ -62,7 +56,6 @@ class AssetDetailViewModel(
         loadDetail()
         loadTodayStats()
         loadCommands()
-        loadServices()
     }
 
     private fun loadDetail() {
@@ -111,18 +104,6 @@ class AssetDetailViewModel(
                 // Sin error explícito (ver AssetDetailUiState): la sección de Comandos muestra su
                 // propio estado vacío discreto, nunca bloquea la ficha.
                 is ApiResult.Error -> _uiState.update { it.copy(isCommandsLoading = false, commands = emptyList()) }
-            }
-        }
-    }
-
-    private fun loadServices() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isServicesLoading = true) }
-            when (val result = assetDetailRepository.getServices(assetId)) {
-                is ApiResult.Success -> _uiState.update { it.copy(isServicesLoading = false, deviceServices = result.data) }
-                // Sin error explícito (mismo criterio que address/commands): la pestaña Servicios
-                // muestra su propio estado vacío, nunca bloquea la ficha.
-                is ApiResult.Error -> _uiState.update { it.copy(isServicesLoading = false, deviceServices = emptyList()) }
             }
         }
     }
@@ -178,120 +159,5 @@ class AssetDetailViewModel(
      */
     fun onShareSheetDismissed() {
         _uiState.update { it.copy(shareLinkState = ShareLinkState()) }
-    }
-
-    /** Abre el sheet "Nuevo servicio" y carga su metadata -- también sirve de reintento si GET
-     * .../services/create falló (ver ServiceFormSheet), repite exactamente lo mismo. */
-    fun onServiceFormOpened() {
-        _uiState.update { it.copy(serviceForm = ServiceFormState()) }
-        viewModelScope.launch {
-            when (val result = assetDetailRepository.getServiceCreateForm(assetId)) {
-                is ApiResult.Success -> _uiState.update {
-                    it.copy(
-                        serviceForm = it.serviceForm?.copy(
-                            isLoadingMetadata = false,
-                            metadata = result.data,
-                            // ODOMETER es la opción por defecto (ver ServiceFormState) -- recién
-                            // acá se conoce odometer_value para prellenar "Último servicio".
-                            lastServiceInput = result.data.odometerValue.orEmpty()
-                        )
-                    )
-                }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(serviceForm = it.serviceForm?.copy(isLoadingMetadata = false))
-                }
-            }
-        }
-    }
-
-    fun onServiceFormDismissed() {
-        _uiState.update { it.copy(serviceForm = null) }
-    }
-
-    fun onServiceNameChanged(value: String) {
-        _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(name = value)) }
-    }
-
-    /**
-     * Cambiar de rama re-prellena "Último servicio" con el valor correspondiente de la unidad
-     * (odometer_value/engine_hours_value, ver ServiceCreateForm) -- para "days" no hace falta
-     * tocar nada, lastServiceDate ya tiene su propio campo separado (hoy por defecto).
-     */
-    fun onServiceExpirationBySelected(key: String) {
-        _uiState.update { state ->
-            val form = state.serviceForm ?: return@update state
-            val prefill = when (key) {
-                ServiceExpirationBy.ODOMETER -> form.metadata?.odometerValue.orEmpty()
-                ServiceExpirationBy.ENGINE_HOURS -> form.metadata?.engineHoursValue.orEmpty()
-                else -> form.lastServiceInput
-            }
-            state.copy(serviceForm = form.copy(expirationBy = key, lastServiceInput = prefill))
-        }
-    }
-
-    fun onServiceIntervalChanged(value: String) {
-        _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(intervalInput = value)) }
-    }
-
-    /** Rama odometer/engine_hours -- el usuario puede editar el valor prellenado, no es de solo lectura. */
-    fun onServiceLastServiceInputChanged(value: String) {
-        _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(lastServiceInput = value)) }
-    }
-
-    /** Rama days -- ver onCreateService para cómo se formatea al enviar. */
-    fun onServiceLastServiceDateChanged(date: LocalDate) {
-        _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(lastServiceDate = date)) }
-    }
-
-    fun onServiceTriggerEventLeftChanged(value: String) {
-        _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(triggerEventLeftInput = value)) }
-    }
-
-    fun onServiceDescriptionChanged(value: String) {
-        _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(description = value)) }
-    }
-
-    /**
-     * ServiceFormSheet ya validó localmente antes de habilitar el botón (nombre, intervalo >=1,
-     * trigger >=1 y < intervalo) -- acá solo se arma el request. last_service para "days" se manda
-     * como fecha LOCAL sin conversión de zona (ver cabecera de ServiceCreateRequestDto): el
-     * LocalDate elegido + medianoche, formateado tal cual, nunca pasado por Instant/ZoneId -- el
-     * servidor es quien decide qué zona es "local".
-     *
-     * El 422 real de este endpoint viene con la clave "id" (ver ServiceCreateRequestDto) -- se
-     * toma tal cual como mensaje general del formulario, sin intentar mapearlo a un campo.
-     */
-    fun onCreateService() {
-        val state = _uiState.value.serviceForm ?: return
-        val interval = state.intervalInput.toIntOrNull() ?: return
-        val triggerEventLeft = state.triggerEventLeftInput.toIntOrNull() ?: return
-        val lastService = if (state.expirationBy == ServiceExpirationBy.DAYS) {
-            state.lastServiceDate.atStartOfDay().format(SERVICE_LAST_SERVICE_DATE_FORMAT)
-        } else {
-            state.lastServiceInput
-        }
-        val request = ServiceCreateRequest(
-            name = state.name.trim(),
-            expirationBy = state.expirationBy,
-            interval = interval,
-            lastService = lastService,
-            triggerEventLeft = triggerEventLeft,
-            description = state.description.trim().takeIf { it.isNotBlank() }
-        )
-        viewModelScope.launch {
-            _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(isSaving = true, error = null)) }
-            when (val result = assetDetailRepository.createService(assetId, request)) {
-                is ApiResult.Success -> {
-                    _uiState.update { it.copy(serviceForm = null) }
-                    loadServices()
-                }
-                is ApiResult.Error -> {
-                    val serverMessage = (result.error as? ApiError.ValidationError)
-                        ?.fieldErrors?.values?.flatten()?.firstOrNull()
-                    val formError = serverMessage?.let { ServiceFormError.Server(it) } ?: ServiceFormError.Generic
-                    _uiState.update { it.copy(serviceForm = it.serviceForm?.copy(isSaving = false, error = formError)) }
-                }
-            }
-        }
     }
 }

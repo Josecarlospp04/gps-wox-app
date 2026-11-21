@@ -46,7 +46,6 @@ fun AssetDetailDto.toDomain(iconUrlResolver: IconUrlResolver): AssetDetail = Ass
     lastSeenAt = parseDeviceTime(time?.formatted),
     lastSeenFormatted = time?.formatted,
     sensors = sensors.map { it.toDomain(iconUrlResolver) },
-    services = services.map { it.toGenericFields() },
     driver = driver?.toGenericFields()
 )
 

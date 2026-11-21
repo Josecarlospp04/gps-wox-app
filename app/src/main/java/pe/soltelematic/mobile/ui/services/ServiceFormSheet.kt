@@ -1,4 +1,4 @@
-package pe.soltelematic.mobile.ui.assetdetail
+package pe.soltelematic.mobile.ui.services
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,7 +105,7 @@ fun ServiceFormSheet(
             verticalArrangement = Arrangement.spacedBy(SoltelematicSpacing.lg)
         ) {
             Text(
-                text = stringResource(R.string.asset_detail_service_form_title),
+                text = stringResource(if (state.isEditing) R.string.services_form_title_edit else R.string.asset_detail_service_form_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -206,21 +206,6 @@ private fun ServiceFormFields(
             Text(stringResource(R.string.asset_detail_service_save), style = MaterialTheme.typography.labelLarge)
         }
     }
-}
-
-// Validación en cliente antes de enviar (el servidor también la aplica, ver
-// ServiceCreateRequestDto): trigger_event_left debe ser MENOR que interval (regla lesser_than del
-// servidor, ver TriggerEventLeftField para el mensaje). Gatea el botón "Guardar" completo, no solo
-// el campo -- más claro que dejar tocar un botón que va a fallar seguro contra el servidor.
-private fun ServiceFormState.isFormValid(): Boolean {
-    if (name.isBlank()) return false
-    val interval = intervalInput.toIntOrNull() ?: return false
-    if (interval < 1) return false
-    val triggerEventLeft = triggerEventLeftInput.toIntOrNull() ?: return false
-    if (triggerEventLeft < 1) return false
-    if (triggerEventLeft >= interval) return false
-    if (expirationBy != ServiceExpirationBy.DAYS && lastServiceInput.isBlank()) return false
-    return true
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -55,9 +55,8 @@ interface AssetDetailRepository {
     suspend fun getCommands(id: Int): ApiResult<List<DeviceCommand>>
 
     /**
-     * Servicios de mantenimiento programado para la pestaña Servicios (parche 6, ver
-     * DeviceServiceDto) -- reemplaza al JSON crudo que se mostraba antes desde
-     * AssetDetail.services (device/{id}, que ya no se usa para pintar esta pestaña).
+     * Servicios de mantenimiento programado de una unidad (parche 6, ver DeviceServiceDto), para
+     * Informes -> Servicios.
      */
     suspend fun getServices(id: Int): ApiResult<List<DeviceService>>
 
@@ -73,6 +72,12 @@ interface AssetDetailRepository {
      * los devuelve bajo la clave "id", no el nombre de un campo real (ver ServiceFormSheet).
      */
     suspend fun createService(id: Int, request: ServiceCreateRequest): ApiResult<Unit>
+
+    /** PUT services/{serviceId}: edita un servicio existente (mismo cuerpo y mismos errores que el alta). */
+    suspend fun updateService(serviceId: Int, request: ServiceCreateRequest): ApiResult<Unit>
+
+    /** DELETE services/{serviceId}. */
+    suspend fun deleteService(serviceId: Int): ApiResult<Unit>
 
     /**
      * attributes son los valores del formulario por nombre de CommandAttribute.name -- ya en

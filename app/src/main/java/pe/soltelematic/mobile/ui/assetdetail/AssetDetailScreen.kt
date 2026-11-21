@@ -151,31 +151,10 @@ fun AssetDetailScreen(
                     detail = detail,
                     initialTab = initialTab,
                     uiState = uiState,
-                    onAddServiceClick = viewModel::onServiceFormOpened,
                     onNavigateToMap = onNavigateToMap
                 )
             }
         }
-    }
-
-    // Overlay a nivel de pantalla, no dentro de AssetDetailContent/ServicesTab: mismo criterio que
-    // GeofenceCreationState en MapScreen -- serviceForm es null cuando el sheet está cerrado (ver
-    // AssetDetailUiState), así que este bloque decide solo su visibilidad, sin depender de qué
-    // pestaña esté seleccionada.
-    uiState.serviceForm?.let { serviceForm ->
-        ServiceFormSheet(
-            state = serviceForm,
-            onNameChanged = viewModel::onServiceNameChanged,
-            onExpirationBySelected = viewModel::onServiceExpirationBySelected,
-            onIntervalChanged = viewModel::onServiceIntervalChanged,
-            onLastServiceInputChanged = viewModel::onServiceLastServiceInputChanged,
-            onLastServiceDateChanged = viewModel::onServiceLastServiceDateChanged,
-            onTriggerEventLeftChanged = viewModel::onServiceTriggerEventLeftChanged,
-            onDescriptionChanged = viewModel::onServiceDescriptionChanged,
-            onRetryMetadata = viewModel::onServiceFormOpened,
-            onSubmit = viewModel::onCreateService,
-            onDismiss = viewModel::onServiceFormDismissed
-        )
     }
 }
 
@@ -215,7 +194,6 @@ internal fun showSensorsTab(hasSensors: Boolean, sensorsRequested: Boolean): Boo
 private enum class AssetDetailTab(val labelRes: Int) {
     SUMMARY(R.string.asset_detail_tab_summary),
     SENSORS(R.string.asset_detail_tab_sensors),
-    SERVICES(R.string.asset_detail_tab_services),
     DRIVER(R.string.asset_detail_tab_driver)
 }
 
@@ -224,21 +202,14 @@ private fun AssetDetailContent(
     detail: AssetDetail,
     initialTab: String?,
     uiState: AssetDetailUiState,
-    onAddServiceClick: () -> Unit,
     onNavigateToMap: () -> Unit
 ) {
-    // SERVICES ya no depende de detail.services (JSON crudo sin forma conocida, ver AssetDetailDto
-    // -- se deja el campo pero ya no se usa para pintar): siempre visible, como SUMMARY, porque
-    // ahora sale de su propia llamada de red (uiState.isServicesLoading/deviceServices, ver
-    // AssetDetailViewModel.loadServices) y la pestaña misma resuelve su estado vacío/cargando (ver
-    // ServicesTab) -- gatearla por un resultado que todavía no llegó causaría que la pestaña
-    // aparezca recién después del fetch, un parpadeo peor que mostrarla siempre.
+    // Servicios ya no es una pestaña de la ficha: se movió a Informes -> Servicios.
     val sensorsRequested = initialTab == ASSET_DETAIL_TAB_SENSORS
     val visibleTabs = remember(detail.sensors, detail.driver, sensorsRequested) {
         buildList {
             add(AssetDetailTab.SUMMARY)
             if (showSensorsTab(hasSensors = detail.sensors.isNotEmpty(), sensorsRequested = sensorsRequested)) add(AssetDetailTab.SENSORS)
-            add(AssetDetailTab.SERVICES)
             if (detail.driver != null) add(AssetDetailTab.DRIVER)
         }
     }
@@ -252,7 +223,7 @@ private fun AssetDetailContent(
     Column(modifier = Modifier.fillMaxSize()) {
         // El badge de estado ya no vive suelto acá: se movió dentro del bloque de
         // velocidad/estado de SummaryTab (ver mockup), donde tiene más sentido -- las otras
-        // pestañas (Sensores/Servicios/Conductor) no lo necesitan repetido arriba.
+        // pestañas (Sensores/Conductor) no lo necesitan repetido arriba.
         if (visibleTabs.size > 1) {
             TabRow(
                 selectedTabIndex = visibleTabs.indexOf(selectedTab),
@@ -285,12 +256,6 @@ private fun AssetDetailContent(
             AssetDetailTab.SENSORS -> SensorsTab(
                 sensors = detail.sensors,
                 volumeUnit = uiState.volumeUnit,
-                modifier = Modifier.weight(1f)
-            )
-            AssetDetailTab.SERVICES -> ServicesTab(
-                services = uiState.deviceServices,
-                isLoading = uiState.isServicesLoading,
-                onAddClick = onAddServiceClick,
                 modifier = Modifier.weight(1f)
             )
             AssetDetailTab.DRIVER -> GenericFieldsTab(

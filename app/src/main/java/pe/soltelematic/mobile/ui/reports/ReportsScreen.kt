@@ -54,6 +54,11 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import pe.soltelematic.mobile.ui.services.ServicesSection
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Tab
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,11 +120,33 @@ fun ReportsScreen(viewModel: ReportsViewModel = koinViewModel()) {
             )
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            // Dos pestañas internas, sin ruta nueva: Informes (lo de siempre) y Servicios (antes en la ficha).
+            var selectedTab by rememberSaveable { mutableIntStateOf(REPORTS_TAB_REPORTS) }
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.primary
+            ) {
+                Tab(
+                    selected = selectedTab == REPORTS_TAB_REPORTS,
+                    onClick = { selectedTab = REPORTS_TAB_REPORTS },
+                    selectedContentColor = MaterialTheme.colorScheme.primary,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = { Text(stringResource(R.string.reports_tab_reports), style = MaterialTheme.typography.labelLarge) }
+                )
+                Tab(
+                    selected = selectedTab == REPORTS_TAB_SERVICES,
+                    onClick = { selectedTab = REPORTS_TAB_SERVICES },
+                    selectedContentColor = MaterialTheme.colorScheme.primary,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = { Text(stringResource(R.string.reports_tab_services), style = MaterialTheme.typography.labelLarge) }
+                )
+            }
+            if (selectedTab == REPORTS_TAB_SERVICES) {
+                ServicesSection(fleet = uiState.fleet, modifier = Modifier.weight(1f))
+            } else {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val generatedReport = uiState.generatedReport
             when {
                 uiState.isLoadingTypes -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -155,8 +182,13 @@ fun ReportsScreen(viewModel: ReportsViewModel = koinViewModel()) {
                 )
             }
         }
+            }
+        }
     }
 }
+
+private const val REPORTS_TAB_REPORTS = 0
+private const val REPORTS_TAB_SERVICES = 1
 
 /**
  * Todo en un único LazyColumn, encabezados de sección incluidos -- mismo criterio que

@@ -48,7 +48,9 @@ fun ServiceCreateRequest.toDto(): ServiceCreateRequestDto = ServiceCreateRequest
     interval = interval,
     lastService = toLastServiceJson(),
     triggerEventLeft = triggerEventLeft,
-    description = description
+    description = description,
+    email = email,
+    renewAfterExpiration = if (renewAfterExpiration) 1 else 0
 )
 
 private fun ServiceCreateRequest.toLastServiceJson(): JsonPrimitive =

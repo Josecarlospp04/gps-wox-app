@@ -34,10 +34,9 @@ data class AssetDetailDto(
     val coordinates: AssetCoordinatesDto? = null,
     val sensors: List<AssetSensorDto> = emptyList(),
     // driver no aparece en absoluto cuando no hay conductor asignado (ni como null) -- default
-    // null alcanza. Ni driver ni una entrada no vacía de services se han visto con contenido
-    // real todavía, así que se modelan como JSON crudo (ver AssetDetailMapper.toGenericFields)
-    // en vez de asumir campos fijos que podrían no existir.
-    val services: List<JsonElement> = emptyList(),
+    // null alcanza. Aún no se ha visto con contenido real, así que se modela como JSON crudo (ver
+    // AssetDetailMapper.toGenericFields) en vez de asumir campos fijos que podrían no existir.
+    // (device/{id} también trae "services": ya no se lee, los servicios salen de device/{id}/services.)
     val driver: JsonElement? = null
 )
 

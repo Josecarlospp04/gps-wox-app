@@ -18,8 +18,6 @@ data class AssetDetail(
     val lastSeenAt: Instant?,
     val lastSeenFormatted: String?,
     val sensors: List<AssetSensor>,
-    // Cada entrada de services es su propia lista clave/valor (una tarjeta por servicio).
-    val services: List<List<AssetDetailField>>,
     val driver: List<AssetDetailField>?
 )
 

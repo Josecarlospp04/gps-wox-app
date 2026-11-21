@@ -140,6 +140,18 @@ class AssetDetailRepositoryImpl(
             is ApiResult.Error -> result
         }
 
+    override suspend fun updateService(serviceId: Int, request: ServiceCreateRequest): ApiResult<Unit> =
+        when (val result = apiCallExecutor.execute { api.updateService(serviceId, request.toDto()) }) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> result
+        }
+
+    override suspend fun deleteService(serviceId: Int): ApiResult<Unit> =
+        when (val result = apiCallExecutor.execute { api.deleteService(serviceId) }) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> result
+        }
+
     override suspend fun sendCommand(
         id: Int,
         type: String,
