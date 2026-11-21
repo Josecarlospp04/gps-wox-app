@@ -148,6 +148,9 @@ fun SoltelematicNavHost(
                     onOpenAssetDetail = { assetId ->
                         navController.navigate(Destination.AssetDetail.createRoute(assetId))
                     },
+                    onOpenAssetSensors = { assetId ->
+                        navController.navigate(Destination.AssetDetail.createRoute(assetId, ASSET_DETAIL_TAB_SENSORS))
+                    },
                     onOpenHistory = { assetId, day ->
                         navController.navigate(Destination.History.createRoute(assetId, day))
                     },
@@ -229,11 +232,19 @@ fun SoltelematicNavHost(
             }
             composable(
                 route = Destination.AssetDetail.route,
-                arguments = listOf(navArgument(Destination.AssetDetail.ARG_ID) { type = NavType.IntType })
+                arguments = listOf(
+                    navArgument(Destination.AssetDetail.ARG_ID) { type = NavType.IntType },
+                    navArgument(Destination.AssetDetail.ARG_TAB) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
             ) { backStackEntry ->
                 val assetId = backStackEntry.arguments?.getInt(Destination.AssetDetail.ARG_ID) ?: return@composable
                 AssetDetailScreen(
                     assetId = assetId,
+                    initialTab = backStackEntry.arguments?.getString(Destination.AssetDetail.ARG_TAB),
                     onBack = { navController.popBackStack() },
                     onOpenHistory = { navController.navigate(Destination.History.createRoute(assetId)) },
                     // Va a la pestaña Mapa (no apila otra entrada de Mapa: eso duplicaba

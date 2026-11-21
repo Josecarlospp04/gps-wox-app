@@ -40,6 +40,7 @@ import org.koin.core.parameter.parametersOf
 import pe.soltelematic.mobile.R
 import pe.soltelematic.mobile.core.result.ApiError
 import pe.soltelematic.mobile.domain.model.AssetDetail
+import pe.soltelematic.mobile.ui.navigation.ASSET_DETAIL_TAB_SENSORS
 import pe.soltelematic.mobile.ui.theme.SoltelematicShapes
 import pe.soltelematic.mobile.ui.theme.SoltelematicSpacing
 
@@ -53,6 +54,8 @@ import pe.soltelematic.mobile.ui.theme.SoltelematicSpacing
 @Composable
 fun AssetDetailScreen(
     assetId: Int,
+    // Argumento `tab` de la ruta (ver Destination.AssetDetail): null = Resumen.
+    initialTab: String?,
     onBack: () -> Unit,
     onOpenHistory: () -> Unit,
     onNavigateToMap: () -> Unit,
@@ -146,6 +149,7 @@ fun AssetDetailScreen(
                 error != null -> AssetDetailErrorState(error = error, onRetry = viewModel::onRetry)
                 detail != null -> AssetDetailContent(
                     detail = detail,
+                    initialTab = initialTab,
                     uiState = uiState,
                     onAddServiceClick = viewModel::onServiceFormOpened,
                     onNavigateToMap = onNavigateToMap
@@ -211,6 +215,7 @@ private enum class AssetDetailTab(val labelRes: Int) {
 @Composable
 private fun AssetDetailContent(
     detail: AssetDetail,
+    initialTab: String?,
     uiState: AssetDetailUiState,
     onAddServiceClick: () -> Unit,
     onNavigateToMap: () -> Unit
@@ -229,7 +234,9 @@ private fun AssetDetailContent(
             if (detail.driver != null) add(AssetDetailTab.DRIVER)
         }
     }
-    var selectedTab by remember { mutableStateOf(AssetDetailTab.SUMMARY) }
+    var selectedTab by remember {
+        mutableStateOf(if (initialTab == ASSET_DETAIL_TAB_SENSORS) AssetDetailTab.SENSORS else AssetDetailTab.SUMMARY)
+    }
     // Defensivo: si un reintento trae una unidad con menos pestañas que antes (p. ej. ya no
     // trae sensores) y la seleccionada ya no existe, vuelve a Resumen en vez de quedar en blanco.
     if (selectedTab !in visibleTabs) selectedTab = AssetDetailTab.SUMMARY

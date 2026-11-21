@@ -1,6 +1,7 @@
 package pe.soltelematic.mobile.ui.map
 
 import androidx.lifecycle.DefaultLifecycleObserver
+import android.os.SystemClock
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModel
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -818,6 +820,39 @@ class MapViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
             assetRepository.refresh()
+            _uiState.update { it.copy(isRefreshing = false) }
+        }
+    }
+
+    private val _refreshFailed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** El botón Actualizar falló (sin red, servidor): MapScreen lo muestra en un snackbar. */
+    val refreshFailed: SharedFlow<Unit> = _refreshFailed.asSharedFlow()
+
+    /**
+     * Botón Actualizar de la barra de atajos: pide ya las posiciones de la flota (devices/map) sin
+     * esperar al sondeo de 7 s. Un toque con otro refresco en curso se ignora (canStartRefresh); el
+     * indicador queda visible al menos MIN_REFRESH_SPINNER_MS. Si la Última ruta está activa también
+     * se resincroniza (o se reintenta, si estaba en error) -- solo si el refresco de la flota salió
+     * bien; la cola del día se sumará a esto en su etapa.
+     */
+    fun onRefreshRequested() {
+        if (!_uiState.value.canStartRefresh()) return
+        viewModelScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+            _uiState.update { it.copy(isRefreshing = true) }
+            val result = assetRepository.refresh()
+            if (result is ApiResult.Error) {
+                _refreshFailed.tryEmit(Unit)
+            } else {
+                val track = _uiState.value.todayTrack
+                when {
+                    track == null -> Unit
+                    track.status == TodayTrackStatus.ERROR -> onTodayTrackRetry()
+                    else -> refreshNow.trySend(Unit)
+                }
+            }
+            delay(refreshSpinnerRemainingMs(startedAt, SystemClock.elapsedRealtime()))
             _uiState.update { it.copy(isRefreshing = false) }
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.DropdownMenu
@@ -105,6 +106,8 @@ import pe.soltelematic.mobile.ui.theme.SoltelematicSpacing
 @Composable
 fun MapScreen(
     onOpenAssetDetail: (Int) -> Unit,
+    // Atajo Sensores: la ficha abierta directamente en su pestaña Sensores.
+    onOpenAssetSensors: (Int) -> Unit,
     // El día es el que muestra la Última ruta; null = abrir Historial en "Hoy".
     onOpenHistory: (Int, LocalDate?) -> Unit,
     onOpenEvents: () -> Unit,
@@ -164,6 +167,13 @@ fun MapScreen(
         onDispose { viewModel.onMapVisibilityChanged(false) }
     }
 
+    val manualRefreshFailedMessage = stringResource(R.string.map_shortcut_refresh_failed)
+    LaunchedEffect(Unit) {
+        viewModel.refreshFailed.collect {
+            coroutineScope.launch { snackbarHostState.showSnackbar(manualRefreshFailedMessage) }
+        }
+    }
+
     val refreshFailedMessage = stringResource(R.string.today_track_refresh_failed)
     LaunchedEffect(Unit) {
         viewModel.todayRefreshFailed.collect {
@@ -197,6 +207,24 @@ fun MapScreen(
     val isTracking = todayTrack != null
     BackHandler(enabled = isTracking && uiState.geofenceCreation == null) {
         viewModel.onTodayTrackBack()
+    }
+
+    // Barra de atajos y selector de unidad (ver MapShortcuts.kt). Sensores e Historial actúan sobre la
+    // unidad del modo Última ruta o, si no, la resaltada en el mapa; sin ninguna abren el selector.
+    var unitPicker by remember { mutableStateOf<UnitPickerPurpose?>(null) }
+    val shortcutTargetId = shortcutTargetId(trackedAssetId, uiState.highlightedAssetId)
+    val runShortcut: (ShortcutAction, Int) -> Unit = { action, id ->
+        when (action) {
+            ShortcutAction.SENSORS -> onOpenAssetSensors(id)
+            // En la Última ruta se abre el día que se está viendo, igual que "Ver historial completo".
+            ShortcutAction.HISTORY -> onOpenHistory(id, todayTrack?.takeIf { it.assetId == id }?.dayDate)
+        }
+    }
+    val onShortcut: (ShortcutAction) -> Unit = { action ->
+        when (val resolution = resolveShortcut(action, shortcutTargetId)) {
+            is ShortcutResolution.Run -> runShortcut(resolution.action, resolution.assetId)
+            is ShortcutResolution.PickUnit -> unitPicker = resolution.purpose
+        }
     }
 
     // Sugerencias del buscador: se ocultan al tocar el mapa y reaparecen al volver a escribir.
@@ -498,6 +526,11 @@ fun MapScreen(
                         viewModel.onSearchSubmit()
                     },
                     onOpenEvents = onOpenEvents,
+                    onOpenUnitList = {
+                        focusManager.clearFocus()
+                        suggestionsVisible = false
+                        unitPicker = UnitPickerPurpose.SEARCH
+                    },
                     showUnreadDot = uiState.unseenEventsCount > 0,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -519,6 +552,14 @@ fun MapScreen(
                         onFilterSelected = viewModel::onFilterSelected
                     )
                 }
+                Spacer(modifier = Modifier.height(SoltelematicSpacing.sm))
+                ShortcutBar(
+                    isRefreshing = uiState.isRefreshing,
+                    onRefresh = viewModel::onRefreshRequested,
+                    onSensors = { onShortcut(ShortcutAction.SENSORS) },
+                    onHistory = { onShortcut(ShortcutAction.HISTORY) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -652,6 +693,22 @@ fun MapScreen(
         }
     }
 
+    unitPicker?.let { purpose ->
+        UnitPickerSheet(
+            assets = uiState.assets,
+            purpose = purpose,
+            onPick = { id ->
+                unitPicker = null
+                when (purpose) {
+                    UnitPickerPurpose.SEARCH -> viewModel.onTrackTodaySelected(id)
+                    UnitPickerPurpose.SENSORS -> runShortcut(ShortcutAction.SENSORS, id)
+                    UnitPickerPurpose.HISTORY -> onOpenHistory(id, null)
+                }
+            },
+            onDismiss = { unitPicker = null }
+        )
+    }
+
     geofenceCreation?.let { creation ->
         if (creation.showForm) {
             CreateGeofenceFormSheet(
@@ -707,6 +764,7 @@ private fun MapSearchBar(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     onOpenEvents: () -> Unit,
+    onOpenUnitList: () -> Unit,
     showUnreadDot: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -718,6 +776,14 @@ private fun MapSearchBar(
         modifier = modifier,
         onSearch = onSearch,
         trailingContent = {
+            // Desplegable con la flota completa: abre el mismo selector que los atajos.
+            IconButton(onClick = onOpenUnitList) {
+                Icon(
+                    Icons.Filled.ArrowDropDown,
+                    contentDescription = stringResource(R.string.map_search_units_dropdown),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Box {
                 IconButton(onClick = onOpenEvents) {
                     Icon(

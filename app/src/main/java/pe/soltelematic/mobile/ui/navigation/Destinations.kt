@@ -8,6 +8,10 @@ private const val ALERT_ID_ARG = "alertId"
 private const val FROM_ARG = "from"
 private const val DAY_ARG = "day"
 private const val TO_ARG = "to"
+private const val TAB_ARG = "tab"
+
+/** Valor del argumento opcional `tab` de la ficha: abre directamente la pestaña Sensores. */
+const val ASSET_DETAIL_TAB_SENSORS = "sensors"
 
 /**
  * Login/Map/Account son rutas fijas sin argumentos. AssetDetail sí necesita uno (el id de la
@@ -31,9 +35,12 @@ sealed class Destination(val route: String) {
         const val ARG_ID = ALERT_ID_ARG
         fun createRoute(alertId: Int) = "alerts/$alertId/edit"
     }
-    data object AssetDetail : Destination("asset/{$ASSET_ID_ARG}") {
+    // tab (opcional, ver ASSET_DETAIL_TAB_SENSORS): sin él la ficha abre en Resumen, como siempre.
+    data object AssetDetail : Destination("asset/{$ASSET_ID_ARG}?$TAB_ARG={$TAB_ARG}") {
         const val ARG_ID = ASSET_ID_ARG
-        fun createRoute(assetId: Int) = "asset/$assetId"
+        const val ARG_TAB = TAB_ARG
+        fun createRoute(assetId: Int, tab: String? = null) =
+            if (tab == null) "asset/$assetId" else "asset/$assetId?$TAB_ARG=$tab"
     }
     // day (yyyy-MM-dd) es opcional: sin él Historial abre en "Hoy". Lo usa "Ver historial completo"
     // de la Última ruta para abrir el día que se estaba mostrando.
