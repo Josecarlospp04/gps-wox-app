@@ -8,6 +8,7 @@ import pe.soltelematic.mobile.domain.model.HistoryRoute
 import pe.soltelematic.mobile.domain.model.HistoryStopLeg
 import pe.soltelematic.mobile.domain.model.RouteEventType
 import pe.soltelematic.mobile.ui.map.engine.ArrowLayerData
+import pe.soltelematic.mobile.ui.map.engine.JOIN_POLYLINE_LEG_INDEX
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerData
 import pe.soltelematic.mobile.ui.map.engine.RouteMarkerRole
 import pe.soltelematic.mobile.ui.map.engine.RoutePoint
@@ -79,10 +80,7 @@ fun HistoryRoute.toRouteMapData(): RouteMapData {
         }
     } else null
 
-    val polylines = legs.withIndex().mapNotNull { (index, leg) ->
-        if (leg !is HistoryDriveLeg || leg.positions.size < 2) return@mapNotNull null
-        RoutePolyline(legIndex = index, points = leg.positions.map { RoutePoint(it.point, it.speedText.toSpeedKphOrNull()) })
-    }
+    val polylines = toChainedPolylines()
 
     // Solo los eventos de tipo reconocido (motor encendido/apagado); el resto no se dibuja. Van al final:
     // los dibuja por encima de paradas y partida/llegada (ver los motores).
@@ -101,6 +99,58 @@ fun HistoryRoute.toRouteMapData(): RouteMapData {
         markers = stopMarkers + listOfNotNull(startMarker, endMarker) + eventMarkers,
         arrows = ArrowLayerData(toTransmissionArrows())
     )
+}
+
+/**
+ * Polilíneas del recorrido SIN huecos, como la web: una por trayecto "drive" (con su legIndex, para
+ * resaltarlo) más un tramo de UNIÓN (legIndex = JOIN_POLYLINE_LEG_INDEX) entre el último punto de cada
+ * trayecto y el primero del siguiente, pasando por las coordenadas de las paradas intermedias. Une sin
+ * importar el tiempo ni la distancia (los saltos de datos se dibujan como recta). Un trayecto de una sola
+ * posición no tiene línea propia pero sí cuenta para el encadenado. La velocidad de los puntos de la unión
+ * es la del punto de llegada (el primero del trayecto siguiente), así toda la unión toma su banda. Las
+ * flechas no cambian: salen de las posiciones reales (toTransmissionArrows), no de estas uniones.
+ */
+fun HistoryRoute.toChainedPolylines(): List<RoutePolyline> {
+    val result = mutableListOf<RoutePolyline>()
+    var previous: GeoPoint? = null
+    val bridge = mutableListOf<GeoPoint>()
+    legs.forEachIndexed { index, leg ->
+        when (leg) {
+            is HistoryStopLeg -> if (previous != null) {
+                leg.start.point?.let { bridge.add(it) }
+                leg.end.point?.let { bridge.add(it) }
+            }
+            is HistoryDriveLeg -> {
+                val first = leg.positions.firstOrNull()
+                if (first != null) {
+                    val from = previous
+                    if (from != null) {
+                        val arrivalSpeed = first.speedText.toSpeedKphOrNull()
+                        val path = (listOf(from) + bridge + first.point).fold(mutableListOf<GeoPoint>()) { acc, p ->
+                            if (acc.lastOrNull() != p) acc.add(p)
+                            acc
+                        }
+                        if (path.size >= 2) {
+                            result.add(
+                                RoutePolyline(
+                                    JOIN_POLYLINE_LEG_INDEX,
+                                    path.mapIndexed { i, p -> RoutePoint(p, if (i == 0) null else arrivalSpeed) }
+                                )
+                            )
+                        }
+                    }
+                    if (leg.positions.size >= 2) {
+                        result.add(
+                            RoutePolyline(index, leg.positions.map { RoutePoint(it.point, it.speedText.toSpeedKphOrNull()) })
+                        )
+                    }
+                    previous = leg.positions.last().point
+                    bridge.clear()
+                }
+            }
+        }
+    }
+    return result
 }
 
 /**

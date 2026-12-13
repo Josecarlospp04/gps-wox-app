@@ -99,11 +99,8 @@ fun DayTrail.withFailure(): DayTrail = if (status == DayTrailStatus.READY) this 
 fun DayTrail.isStaleDay(today: LocalDate): Boolean = dayDate != today
 
 /** Polilínea provisional lista para dibujar (arranca en el final de la ruta); vacía sin provisionales. */
-fun DayTrail.provisionalRoutePath(): List<RoutePoint> {
-    if (provisional.isEmpty()) return emptyList()
-    val anchor = route?.lastPoint() ?: return emptyList()
-    return listOf(RoutePoint(anchor, null)) + provisional.map { RoutePoint(it.point, it.speedKph) }
-}
+fun DayTrail.provisionalRoutePath(): List<RoutePoint> =
+    route?.provisionalPathFrom(provisional).orEmpty()
 
 /** Flechas de la ruta cargada más las de los puntos en vivo; null si no hay ruta que dibujar. */
 fun DayTrail.overlayArrows(): ArrowLayerData? {

@@ -31,6 +31,12 @@ data class RoutePoint(val point: GeoPoint, val speedKph: Double?)
 data class RoutePolyline(val legIndex: Int, val points: List<RoutePoint>)
 
 /**
+ * legIndex de los tramos de UNIÓN entre trayectos (ver toRouteMapData): no pertenecen a ningún tramo de
+ * la línea de tiempo, así que nunca coinciden con selectedLegIndex y se dibujan siempre como línea normal.
+ */
+const val JOIN_POLYLINE_LEG_INDEX = -1
+
+/**
  * ROUTE_START / ROUTE_END: insignias "A" / "B". STOP: parada. IGNITION_ON / IGNITION_OFF: puntos verde
  * y rojo de los eventos de motor encendido / apagado (ver RouteEvent).
  */

@@ -155,10 +155,32 @@ fun TodayTrackState.switchedToToday(todayRoute: HistoryRoute, todayMapData: Rout
  * por bandas. El ancla (final del recorrido) va con velocidad null: el primer tramo toma el color
  * de su punto de llegada, como en el resto de la línea.
  */
-fun TodayTrackState.provisionalRoutePath(): List<RoutePoint> {
-    if (provisional.isEmpty()) return emptyList()
-    val anchor = route?.lastPoint() ?: return emptyList()
-    return listOf(RoutePoint(anchor, null)) + provisional.map { RoutePoint(it.point, it.speedKph) }
+fun TodayTrackState.provisionalRoutePath(): List<RoutePoint> =
+    route?.provisionalPathFrom(provisional).orEmpty()
+
+/**
+ * Polilínea provisional: arranca en el ÚLTIMO PUNTO DE UN TRAYECTO (no en la parada con la que pueda
+ * terminar la ruta, que no está unida a la línea) y pasa por las coordenadas de las paradas finales, así el
+ * empalme con la ruta cargada no deja hueco. El ancla va con velocidad null y el resto de la unión con la
+ * del primer provisional (punto de llegada), como en toChainedPolylines. Vacía sin provisionales.
+ */
+fun HistoryRoute.provisionalPathFrom(provisional: List<ProvisionalPoint>): List<RoutePoint> {
+    val first = provisional.firstOrNull() ?: return emptyList()
+    val trailingStops = legs.takeLastWhile { it is HistoryStopLeg }
+    val lastDrive = legs.getOrNull(legs.size - trailingStops.size - 1) as? HistoryDriveLeg
+    val driveEnd = lastDrive?.let { it.positions.lastOrNull()?.point ?: it.end.point }
+    val anchors = if (driveEnd != null) {
+        listOf(driveEnd) + trailingStops.flatMap { listOfNotNull(it.start.point, it.end.point) }
+    } else {
+        listOfNotNull(lastPoint())
+    }
+    if (anchors.isEmpty()) return emptyList()
+    val joined = anchors.fold(mutableListOf<GeoPoint>()) { acc, p ->
+        if (acc.lastOrNull() != p) acc.add(p)
+        acc
+    }
+    return joined.mapIndexed { i, p -> RoutePoint(p, if (i == 0) null else first.speedKph) } +
+        provisional.map { RoutePoint(it.point, it.speedKph) }
 }
 
 /** Flechas de la Última ruta: las de la ruta cargada más las de los puntos en vivo; null sin ruta. */
